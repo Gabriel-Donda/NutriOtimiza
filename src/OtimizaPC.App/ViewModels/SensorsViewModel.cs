@@ -94,7 +94,7 @@ namespace OtimizaPC.App.ViewModels
         {
             _sensors = sensors;
             _store = store;
-            _settings = _store.Load();
+            _settings = _store.Current;
             if (_settings.CollapsedSensorGroups == null) _settings.CollapsedSensorGroups = new List<string>();
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _timer.Tick += async (_, __) => await RefreshAsync();

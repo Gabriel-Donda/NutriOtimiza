@@ -184,10 +184,10 @@ namespace OtimizaPC.App.ViewModels
             OnPropertyChanged(nameof(SelectedBytes));
         }
 
-        public void ApplyCancelled()
+        public void ApplyCancelled(string message = "Cancelado")
         {
             State = CleanupItemState.Idle;
-            StatusText = "Cancelado";
+            StatusText = message;
             OnPropertyChanged(nameof(SelectedBytes));
         }
 
@@ -216,7 +216,7 @@ namespace OtimizaPC.App.ViewModels
 
         public void ApplyResult(CleanResult result)
         {
-            State = CleanupItemState.Cleaned;
+            State = result.HasErrors ? CleanupItemState.Error : CleanupItemState.Cleaned;
             SizeText = Format.Bytes(result.FreedBytes);
             var text = "Liberado";
             if (result.Skipped > 0) text += $" · {result.Skipped:N0} item(ns) ignorado(s)";
@@ -314,7 +314,7 @@ namespace OtimizaPC.App.ViewModels
         {
             _dialogs = dialogs;
             _store = store;
-            _settings = _store.Load();
+            _settings = _store.Current;
             if (_settings.CollapsedCleanupGroups == null)
                 _settings.CollapsedCleanupGroups = new List<string>();
         }
@@ -507,59 +507,96 @@ namespace OtimizaPC.App.ViewModels
             _cts = new CancellationTokenSource();
             var token = _cts.Token;
             long freed = 0;
-            var skipped = 0;
+            var skippedFiles = 0;
+            var skippedCategories = blockedNames.Count;
+            var failedCategories = 0;
             var totalWeight = selected.Sum(i => i.ProgressWeightBytes);
-            long completedWeight = 0;
-            var completedItems = 0;
-            ProgressText = $"0 de {selected.Count} itens";
+            long processedWeight = 0;
+            var processed = 0;
+            CleanupItemViewModel interrupted = null;
+            ProgressText = $"0 de {selected.Count} categorias processadas";
+            StatusMessage = "Limpando…";
 
             try
             {
-                for (var i = 0; i < selected.Count; i++)
+                foreach (var item in selected)
                 {
-                    var item = selected[i];
                     if (token.IsCancellationRequested) break;
 
                     var blocked = item.Cleaner.GetBlockedReason();
                     if (blocked != null)
                     {
                         item.ApplySkipped(blocked);
-                        continue;
+                        skippedCategories++;
+                    }
+                    else
+                    {
+                        Headline = $"Limpando: {item.Name}";
+                        item.State = CleanupItemState.Cleaning;
+                        item.StatusText = "Limpando…";
+                        try
+                        {
+                            var result = await Task.Run(() => item.Cleaner.Clean(item.Scan, token), token);
+                            item.ApplyResult(result);
+                            freed += result.FreedBytes;
+                            skippedFiles += result.Skipped;
+                            if (result.HasErrors) failedCategories++;
+                            Log.Info($"Limpeza '{item.Cleaner.Id}': {Format.Bytes(result.FreedBytes)} liberados, {result.Deleted} removidos, {result.Skipped} ignorados");
+                        }
+                        catch (OperationCanceledException ex)
+                        {
+                            interrupted = item;
+                            if (ex is CleanupCancelledException cancellation)
+                            {
+                                freed += cancellation.Result.FreedBytes;
+                                skippedFiles += cancellation.Result.Skipped;
+                                item.SizeText = Format.Bytes(cancellation.Result.FreedBytes);
+                                item.ApplyCancelled($"Interrompido · {item.SizeText} liberados");
+                            }
+                            else
+                            {
+                                item.ApplyCancelled("Interrompido");
+                            }
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Error($"Falha ao limpar '{item.Name}'", ex);
+                            item.ApplyError("Erro: " + ex.Message);
+                            failedCategories++;
+                        }
                     }
 
-                    Headline = $"Limpando: {item.Name}";
-                    item.State = CleanupItemState.Cleaning;
-                    item.StatusText = "Limpando…";
-                    try
-                    {
-                        var result = await Task.Run(() => item.Cleaner.Clean(item.Scan, token), token);
-                        item.ApplyResult(result);
-                        freed += result.FreedBytes;
-                        skipped += result.Skipped;
-                        completedWeight += item.ProgressWeightBytes;
-                        Log.Info($"Limpeza '{item.Cleaner.Id}': {Format.Bytes(result.FreedBytes)} liberados, {result.Deleted} removidos, {result.Skipped} ignorados");
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        item.ApplyError("Cancelado (parte dos arquivos pode ter sido removida)");
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Error($"Falha ao limpar '{item.Name}'", ex);
-                        item.ApplyError("Erro: " + ex.Message);
-                    }
-                    completedItems++;
-                    Progress = totalWeight == 0 ? completedItems * 100.0 / selected.Count : completedWeight * 100.0 / totalWeight;
-                    ProgressText = $"{completedItems} de {selected.Count} itens";
+                    processed++;
+                    processedWeight += item.ProgressWeightBytes;
+                    Progress = processedWeight * 100.0 / totalWeight;
+                    ProgressText = $"{processed} de {selected.Count} categorias processadas";
                 }
 
-                Progress = 100;
-                ProgressText = $"{selected.Count} de {selected.Count} itens";
+                var pending = selected.Count - processed - (interrupted == null ? 0 : 1);
+                var cancelled = processed < selected.Count;
+                var summary = new List<string> { $"{Format.Bytes(freed)} liberados" };
+                if (cancelled)
+                {
+                    foreach (var item in selected.Skip(selected.Count - pending))
+                        item.ApplyCancelled("Pendente");
 
-                Headline = $"{Format.Bytes(freed)} liberados";
-                StatusMessage = skipped > 0
-                    ? $"{skipped:N0} item(ns) ignorado(s) durante a limpeza."
-                    : "Limpeza concluída.";
+                    if (interrupted != null) summary.Add($"{interrupted.Name} interrompido");
+                    summary.Add($"{pending} categoria(s) pendente(s)");
+                }
+                if (failedCategories > 0) summary.Add($"{failedCategories} categoria(s) com erro");
+                if (skippedCategories > 0) summary.Add($"{skippedCategories} categoria(s) ignorada(s)");
+                if (skippedFiles > 0) summary.Add($"{skippedFiles:N0} item(ns) ignorado(s)");
+
+                if (cancelled)
+                    Headline = "Limpeza cancelada";
+                else if (failedCategories > 0)
+                    Headline = "Limpeza terminou com erros";
+                else if (skippedCategories > 0 || skippedFiles > 0)
+                    Headline = "Limpeza terminou com itens ignorados";
+                else
+                    Headline = "Limpeza concluída";
+                StatusMessage = string.Join(" · ", summary);
             }
             finally
             {

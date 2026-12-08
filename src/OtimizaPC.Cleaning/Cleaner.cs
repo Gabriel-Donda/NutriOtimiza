@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using OtimizaPC.Cleaning.Files;
@@ -56,6 +57,20 @@ namespace OtimizaPC.Cleaning
         public int Skipped { get; set; }
 
         public string Note { get; set; }
+
+        public bool HasErrors { get; set; }
+    }
+
+    /// <summary>Resultado medido antes de a limpeza de uma categoria ser interrompida.</summary>
+    public sealed class CleanupCancelledException : OperationCanceledException
+    {
+        internal CleanupCancelledException(CleanResult result, OperationCanceledException cause)
+            : base(cause.Message, cause, cause.CancellationToken)
+        {
+            Result = result;
+        }
+
+        public CleanResult Result { get; }
     }
 
     /// <summary>Um item da lista de limpeza (ex.: "Cache do Chrome").</summary>

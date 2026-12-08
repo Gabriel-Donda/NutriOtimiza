@@ -68,11 +68,19 @@ namespace OtimizaPC.Core.Settings
     public sealed class SettingsStore
     {
         private readonly string _filePath;
+        private AppSettings _current;
+
+        public bool HasSaveFailure { get; private set; }
+
+        public event EventHandler SaveStatusChanged;
 
         public SettingsStore(string filePath = null)
         {
             _filePath = filePath ?? Path.Combine(AppInfo.DataDirectory, "settings.json");
         }
+
+        /// <summary>Preferências compartilhadas pelas telas que usam esta instância.</summary>
+        public AppSettings Current => _current ?? (_current = Load());
 
         public AppSettings Load()
         {
@@ -95,21 +103,42 @@ namespace OtimizaPC.Core.Settings
             }
         }
 
-        public void Save(AppSettings settings)
+        public void Save(AppSettings settings) => TrySave(settings);
+
+        public bool TrySave(AppSettings settings)
         {
+            var saved = WriteSettings(settings);
+            var failed = !saved;
+            if (HasSaveFailure != failed)
+            {
+                HasSaveFailure = failed;
+                SaveStatusChanged?.Invoke(this, EventArgs.Empty);
+            }
+            return saved;
+        }
+
+        private bool WriteSettings(AppSettings settings)
+        {
+            var temp = _filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 var directory = Path.GetDirectoryName(_filePath);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-                var temp = _filePath + ".tmp";
                 using (var stream = File.Create(temp))
                     new DataContractJsonSerializer(typeof(AppSettings)).WriteObject(stream, settings);
                 if (File.Exists(_filePath)) File.Replace(temp, _filePath, null);
                 else File.Move(temp, _filePath);
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Error("Falha ao salvar configurações", ex);
+                try { File.Delete(temp); }
+                catch (Exception cleanupError)
+                {
+                    Log.Warn("Falha ao remover o arquivo temporário das configurações: " + cleanupError.Message);
+                }
+                return false;
             }
         }
     }
