@@ -6,7 +6,10 @@
 param(
     [string]$Notes,
     [switch]$SkipBuild,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$SigningCertificateThumbprint,
+    [string]$TimestampUrl,
+    [string]$SignToolPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,9 +85,20 @@ if (-not $DryRun) {
 }
 
 # ---------- 2. Build ----------
+if ([version]$version -gt [version]'1.6.0' -and -not $SigningCertificateThumbprint) {
+    Fail 'Releases após 1.6.0 precisam de um certificado de assinatura. Informe -SigningCertificateThumbprint.'
+}
 if (-not $SkipBuild) {
     Write-Host '== Build' -ForegroundColor Cyan
-    & (Join-Path $PSScriptRoot 'build.ps1')
+    $signing = @{}
+    if (-not $DryRun -and $SigningCertificateThumbprint) {
+        $signing = @{
+            SigningCertificateThumbprint = $SigningCertificateThumbprint
+            TimestampUrl = $TimestampUrl
+            SignToolPath = $SignToolPath
+        }
+    }
+    & (Join-Path $PSScriptRoot 'build.ps1') @signing
     if ($LASTEXITCODE -ne 0) { throw 'Build falhou.' }
 } else {
     Write-Host '== Build (pulado: -SkipBuild)' -ForegroundColor Cyan
@@ -108,6 +122,14 @@ foreach ($f in $files | Where-Object { $_ -like '*.sha256' }) {
     $actual = (Get-FileHash -Algorithm SHA256 $target).Hash.ToLowerInvariant()
     if ($expected -ne $actual) { throw "SHA-256 não confere para $($f -replace '\.sha256$', ''): esperado $expected, obtido $actual." }
     Write-Host "  ok  $f" -ForegroundColor DarkGray
+}
+if (-not $DryRun -and $SigningCertificateThumbprint) {
+    foreach ($installer in $files | Where-Object { $_ -like '*.exe' }) {
+        $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $artifacts $installer)
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $SigningCertificateThumbprint) {
+            throw "A assinatura de $installer não confere com o certificado selecionado."
+        }
+    }
 }
 $assetPaths = $files | ForEach-Object { Join-Path $artifacts $_ }
 

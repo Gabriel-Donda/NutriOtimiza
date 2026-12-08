@@ -76,7 +76,7 @@ namespace OtimizaPC.App.ViewModels
         {
             _hardwareInfo = hardwareInfo;
             _store = store;
-            _settings = _store.Load();
+            _settings = _store.Current;
             if (_settings.CollapsedHardwareSections == null)
                 _settings.CollapsedHardwareSections = new List<string>();
         }

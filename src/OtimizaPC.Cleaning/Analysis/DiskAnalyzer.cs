@@ -87,8 +87,8 @@ namespace OtimizaPC.Cleaning.Analysis
             var rootDir = new DirectoryInfo(rootPath);
 
             // Arquivos da raiz no próprio thread; subpastas de primeiro nível em paralelo
-            ScanFiles(rootDir, root);
-            var firstLevel = SafeDirectories(rootDir, root)
+            ScanFiles(rootDir, root, cancellationToken);
+            var firstLevel = SafeDirectories(rootDir, root, cancellationToken)
                 .Select(d => (Dir: d, Node: new FolderNode(d.Name, root)))
                 .ToList();
 
@@ -97,7 +97,7 @@ namespace OtimizaPC.Cleaning.Analysis
                 item => ScanTree(item.Dir, item.Node, cancellationToken));
 
             foreach (var item in firstLevel) root.Children.Add(item.Node);
-            Aggregate(root);
+            Aggregate(root, cancellationToken);
 
             List<LargeFile> largest;
             lock (_largestSync)
@@ -116,9 +116,9 @@ namespace OtimizaPC.Cleaning.Analysis
         {
             cancellationToken.ThrowIfCancellationRequested();
             ReportProgress(dir.FullName);
-            ScanFiles(dir, node);
+            ScanFiles(dir, node, cancellationToken);
 
-            foreach (var sub in SafeDirectories(dir, node))
+            foreach (var sub in SafeDirectories(dir, node, cancellationToken))
             {
                 var child = new FolderNode(sub.Name, node);
                 node.Children.Add(child);
@@ -126,12 +126,13 @@ namespace OtimizaPC.Cleaning.Analysis
             }
         }
 
-        private void ScanFiles(DirectoryInfo dir, FolderNode node)
+        private void ScanFiles(DirectoryInfo dir, FolderNode node, CancellationToken cancellationToken)
         {
             try
             {
                 foreach (var file in dir.EnumerateFiles())
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var length = file.Length;
                     node.DirectFilesSize += length;
                     node.DirectFileCount++;
@@ -144,13 +145,17 @@ namespace OtimizaPC.Cleaning.Analysis
             }
         }
 
-        private IEnumerable<DirectoryInfo> SafeDirectories(DirectoryInfo dir, FolderNode node)
+        private IEnumerable<DirectoryInfo> SafeDirectories(DirectoryInfo dir, FolderNode node, CancellationToken cancellationToken)
         {
             try
             {
                 // Links simbólicos/junctions são ignorados para não contar o mesmo espaço duas vezes
                 return dir.EnumerateDirectories()
-                    .Where(d => (d.Attributes & FileAttributes.ReparsePoint) == 0)
+                    .Where(d =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return (d.Attributes & FileAttributes.ReparsePoint) == 0;
+                    })
                     .ToList();
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException || ex is System.Security.SecurityException)
@@ -188,13 +193,14 @@ namespace OtimizaPC.Cleaning.Analysis
         }
 
         /// <summary>Soma tamanhos de baixo para cima e ordena as subpastas da maior para a menor.</summary>
-        private static void Aggregate(FolderNode node)
+        private static void Aggregate(FolderNode node, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             long size = node.DirectFilesSize;
             long count = node.DirectFileCount;
             foreach (var child in node.Children)
             {
-                Aggregate(child);
+                Aggregate(child, cancellationToken);
                 size += child.Size;
                 count += child.FileCount;
             }

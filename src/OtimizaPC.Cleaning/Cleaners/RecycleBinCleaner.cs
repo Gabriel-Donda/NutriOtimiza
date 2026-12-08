@@ -31,7 +31,7 @@ namespace OtimizaPC.Cleaning.Cleaners
             if (hr != 0)
             {
                 Log.Warn($"SHEmptyRecycleBin retornou 0x{hr:X8}");
-                return new CleanResult { Skipped = scan.ItemCount, Note = "O Windows não permitiu esvaziar a lixeira" };
+                return new CleanResult { Skipped = scan.ItemCount, HasErrors = true, Note = "O Windows não permitiu esvaziar a lixeira" };
             }
             return new CleanResult { FreedBytes = scan.Bytes, Deleted = scan.ItemCount };
         }

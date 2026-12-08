@@ -10,7 +10,19 @@ namespace OtimizaPC.Cleaning.Files
         public static CleanResult Delete(CleanupScan scan, CancellationToken cancellationToken)
         {
             var result = new CleanResult();
+            try
+            {
+                Delete(scan, result, cancellationToken);
+                return result;
+            }
+            catch (OperationCanceledException ex)
+            {
+                throw new CleanupCancelledException(result, ex);
+            }
+        }
 
+        private static void Delete(CleanupScan scan, CleanResult result, CancellationToken cancellationToken)
+        {
             foreach (var path in scan.Files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -59,8 +71,6 @@ namespace OtimizaPC.Cleaning.Files
                 var fullRoot = Path.GetFullPath(root);
                 RemoveEmptySubfolders(fullRoot, fullRoot, result, cancellationToken);
             }
-
-            return result;
         }
 
         private static bool TryGetFile(string root, string path, TimeSpan minAge, out FileInfo file)

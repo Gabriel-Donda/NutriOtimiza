@@ -221,7 +221,10 @@ namespace OtimizaPC.Core.Updates
 
                     var installer = new StagedInstaller(target, version, architecture, expected, size);
                     using (var stream = OpenInstallerForValidation(target))
+                    {
                         ValidateInstallerContents(stream, expected, size);
+                        InstallerSignature.Validate(stream, version);
+                    }
 
                     cancellationToken.ThrowIfCancellationRequested();
                     Log.Info($"Atualização {version} baixada e verificada: {target}");
@@ -252,8 +255,8 @@ namespace OtimizaPC.Core.Updates
                 using (var stream = OpenInstallerForValidation(installer.Path))
                 {
                     ValidateInstallerContents(stream, installer.Checksum, installer.Size);
+                    InstallerSignature.Validate(stream, installer.Version);
                     // O handle bloqueia escrita e exclusão do arquivo durante a validação e a partida.
-                    // O Windows ainda resolve o caminho para executar e o instalador não tem assinatura.
                     using (var process = Process.Start(startInfo))
                     {
                         if (process == null)
