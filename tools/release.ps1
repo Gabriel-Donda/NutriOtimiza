@@ -126,7 +126,9 @@ foreach ($f in $files | Where-Object { $_ -like '*.sha256' }) {
 if (-not $DryRun -and $SigningCertificateThumbprint) {
     foreach ($installer in $files | Where-Object { $_ -like '*.exe' }) {
         $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $artifacts $installer)
-        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $SigningCertificateThumbprint) {
+        # Certificado autoassinado: o Windows não confia na raiz (UnknownError); o app confere o pin SHA-256.
+        $selfSigned = $signature.Status -eq 'UnknownError' -and $signature.SignerCertificate -and $signature.SignerCertificate.Subject -eq $signature.SignerCertificate.Issuer
+        if (($signature.Status -ne 'Valid' -and -not $selfSigned) -or $signature.SignerCertificate.Thumbprint -ne $SigningCertificateThumbprint) {
             throw "A assinatura de $installer não confere com o certificado selecionado."
         }
     }

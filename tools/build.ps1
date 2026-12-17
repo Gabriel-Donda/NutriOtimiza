@@ -66,7 +66,9 @@ foreach ($a in $Arch) {
         if ($LASTEXITCODE -ne 0) { throw "Falha ao assinar o instalador $a." }
 
         $signature = Get-AuthenticodeSignature -LiteralPath $setup
-        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $SigningCertificateThumbprint) {
+        # Certificado autoassinado: o Windows não confia na raiz (UnknownError); o app confere o pin SHA-256.
+        $selfSigned = $signature.Status -eq 'UnknownError' -and $signature.SignerCertificate -and $signature.SignerCertificate.Subject -eq $signature.SignerCertificate.Issuer
+        if (($signature.Status -ne 'Valid' -and -not $selfSigned) -or $signature.SignerCertificate.Thumbprint -ne $SigningCertificateThumbprint) {
             throw "A assinatura do instalador $a não confere com o certificado selecionado."
         }
     }

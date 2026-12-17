@@ -10,6 +10,9 @@ namespace OtimizaPC.Core.Updates
 {
     internal static class InstallerSignature
     {
+        // CERT_E_UNTRUSTEDROOT: cadeia termina numa raiz que o Windows não confia (ex.: certificado autoassinado).
+        internal const int CertUntrustedRoot = unchecked((int)0x800B0109);
+
         private static readonly Version LastUnsignedRelease = new Version(1, 6, 0, 0);
         private static readonly string PublisherFingerprint = typeof(InstallerSignature).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -50,26 +53,16 @@ namespace OtimizaPC.Core.Updates
             try
             {
                 var result = WinVerifyTrust(new IntPtr(-1), ref action, ref data);
-                if (result != 0)
+                // Só vale a pena ler o certificado quando o resultado ainda pode ser aceito.
+                // Com WTD_STATEACTION_VERIFY o State fica preenchido também em CERT_E_UNTRUSTEDROOT,
+                // então o signatário pode ser lido antes da decisão; o finally sempre fecha o State.
+                var canAccept = result == 0 || result == CertUntrustedRoot;
+                if (!canAccept)
                     throw new InvalidOperationException($"A assinatura do instalador não é válida (0x{result:X8}).");
 
-                var provider = WTHelperProvDataFromStateData(data.State);
-                var signer = provider == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvSignerFromChain(provider, 0, false, 0);
-                var certificate = signer == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvCertFromChain(signer, 0);
-                if (certificate == IntPtr.Zero)
-                    throw new InvalidOperationException("O Windows não identificou o publicador do instalador.");
-
-                var context = Marshal.PtrToStructure<ProviderCertificate>(certificate).Context;
-                if (context == IntPtr.Zero)
-                    throw new InvalidOperationException("O Windows não retornou o certificado do instalador.");
-
-                using (var identity = new X509Certificate2(context))
-                using (var sha = SHA256.Create())
-                {
-                    var fingerprint = BitConverter.ToString(sha.ComputeHash(identity.RawData)).Replace("-", string.Empty);
-                    if (!string.Equals(fingerprint, expectedFingerprint, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("O instalador não foi assinado pelo publicador esperado.");
-                }
+                var publisherMatches = SignerMatches(data.State, expectedFingerprint);
+                if (!IsAcceptedTrustResult(result, publisherMatches))
+                    throw new InvalidOperationException("O instalador não foi assinado pelo publicador esperado.");
             }
             finally
             {
@@ -81,6 +74,40 @@ namespace OtimizaPC.Core.Updates
                 Marshal.DestroyStructure<WinTrustFile>(data.File);
                 Marshal.FreeHGlobal(data.File);
                 GC.KeepAlive(handle);
+            }
+        }
+
+        // Decide se o resultado do WinVerifyTrust é aceito, dado que o signatário confere (ou não) com o pin.
+        // O publicador usa certificado autoassinado, que nas máquinas dos usuários resulta em
+        // CERT_E_UNTRUSTEDROOT. Nesse caso o pin do SHA-256 do certificado embutido no build substitui
+        // a cadeia de confiança: só aceitamos se o signatário for exatamente o certificado esperado.
+        // O Windows já validou o digest (integridade do arquivo) antes de avaliar a cadeia, por isso
+        // erros como TRUST_E_BAD_DIGEST, TRUST_E_NOSIGNATURE, CERT_E_EXPIRED e CERT_E_REVOKED
+        // continuam sendo recusados mesmo com o pin.
+        internal static bool IsAcceptedTrustResult(int result, bool publisherMatches)
+        {
+            if (!publisherMatches) return false;
+            return result == 0 || result == CertUntrustedRoot;
+        }
+
+        private static bool SignerMatches(IntPtr state, string expectedFingerprint)
+        {
+            var provider = state == IntPtr.Zero ? IntPtr.Zero : WTHelperProvDataFromStateData(state);
+            var signer = provider == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+            var certificate = signer == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvCertFromChain(signer, 0);
+            if (certificate == IntPtr.Zero)
+                throw new InvalidOperationException("O Windows não identificou o publicador do instalador.");
+
+            var context = Marshal.PtrToStructure<ProviderCertificate>(certificate).Context;
+            if (context == IntPtr.Zero)
+                throw new InvalidOperationException("O Windows não retornou o certificado do instalador.");
+
+            using (var identity = new X509Certificate2(context))
+            using (var sha = SHA256.Create())
+            {
+                var fingerprint = BitConverter.ToString(sha.ComputeHash(identity.RawData)).Replace("-", string.Empty);
+                return !string.IsNullOrEmpty(expectedFingerprint)
+                    && string.Equals(fingerprint, expectedFingerprint, StringComparison.OrdinalIgnoreCase);
             }
         }
 

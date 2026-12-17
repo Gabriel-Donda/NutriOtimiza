@@ -144,6 +144,20 @@ namespace OtimizaPC.Tests
             }
         }
 
+        [Theory]
+        [InlineData(0x00000000u, true, true)]   // assinatura confiável pelo Windows e publicador esperado
+        [InlineData(0x00000000u, false, false)] // assinatura confiável, mas de outro publicador
+        [InlineData(0x800B0109u, true, true)]   // CERT_E_UNTRUSTEDROOT (autoassinado) aceito só com o pin
+        [InlineData(0x800B0109u, false, false)] // CERT_E_UNTRUSTEDROOT sem o pin é recusado
+        [InlineData(0x80096010u, true, false)]  // TRUST_E_BAD_DIGEST: arquivo alterado, recusado mesmo com o pin
+        [InlineData(0x800B0100u, true, false)]  // TRUST_E_NOSIGNATURE
+        [InlineData(0x800B0101u, true, false)]  // CERT_E_EXPIRED
+        [InlineData(0x800B010Cu, true, false)]  // CERT_E_REVOKED
+        public void Instalador_AceitaRaizNaoConfiavelSomenteComPinDoPublicador(uint result, bool publisherMatches, bool accepted)
+        {
+            Assert.Equal(accepted, InstallerSignature.IsAcceptedTrustResult(unchecked((int)result), publisherMatches));
+        }
+
         [Fact]
         public void Instalador_RecusaArquivoAlteradoDepoisDaVerificacaoELimpaPasta()
         {
