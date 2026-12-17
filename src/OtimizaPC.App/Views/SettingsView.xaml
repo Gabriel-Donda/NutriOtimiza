@@ -146,19 +146,6 @@
                     </StackPanel>
                 </DockPanel>
             </ui:Card>
-            <ui:Card Style="{StaticResource SettingCard}">
-                <DockPanel>
-                    <ui:TextBox
-                        Width="260"
-                        DockPanel.Dock="Right"
-                        PlaceholderText="{Binding RepositoryPlaceholder}"
-                        Text="{Binding UpdateRepository, UpdateSourceTrigger=LostFocus}" />
-                    <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="Repositório de versões (GitHub)" />
-                        <TextBlock Style="{StaticResource SecondaryText}" Text="Deixe vazio para usar o repositório oficial. Cada versão deve ter o instalador e o arquivo .sha256 correspondente." />
-                    </StackPanel>
-                </DockPanel>
-            </ui:Card>
 
             <!-- Automação -->
             <StackPanel Margin="0,24,0,8" Orientation="Horizontal">

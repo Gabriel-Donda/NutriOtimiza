@@ -5,6 +5,7 @@ using Microsoft.Win32;
 using OtimizaPC.Tweaks;
 using OtimizaPC.Tweaks.Registry;
 using OtimizaPC.Tweaks.Startup;
+using OtimizaPC.Tweaks.SystemTools;
 using Xunit;
 
 namespace OtimizaPC.Tests
@@ -211,6 +212,8 @@ namespace OtimizaPC.Tests
             // Usa a definição do catálogo em uma chave de teste sem elevação.
             foreach (var change in catalogTweak.Changes)
                 current.Changes.Add(new RegistryChange(RegistryHive.CurrentUser, path, change.Name, change.Value, change.Kind, change.DefaultValue));
+            foreach (var change in catalogTweak.LegacyChanges)
+                current.LegacyChanges.Add(new RegistryChange(RegistryHive.CurrentUser, path, change.Name, change.Value, change.Kind, change.DefaultValue));
 
             var legacy = new RegistryTweak("game-priority", current.Name, current.Description, current.Category);
             legacy.Changes.Add(RegistryChange.Dword(RegistryHive.CurrentUser, path, "Priority", 6, 2));
@@ -238,6 +241,70 @@ namespace OtimizaPC.Tests
             Assert.Equal("High", Read(path, "Scheduling Category"));
             Assert.Equal(4, Read(path, "Priority"));
             Assert.Equal(originalSfio, Read(path, "SFIO Priority"));
+        }
+
+        [Fact]
+        public void Reverter_IgnoraBackupDeValorNaoDeclarado()
+        {
+            var path = _base + @"\Declarado";
+            var foreign = _base + @"\Alheio";
+            Write(path, "Valor", 7, RegistryValueKind.DWord);
+            var tweak = Tweak(RegistryChange.Dword(RegistryHive.CurrentUser, path, "Valor", 0, 1));
+            ApplyWithUndo(tweak);
+
+            // Simula um processo sem privilégios editando o arquivo de desfazer
+            var store = new UndoStore(_undoFile);
+            var record = store.Get("teste");
+            record.Registry.Add(new RegistryBackup
+            {
+                Hive = "CurrentUser", Path = foreign, Name = "Injetado", Existed = true, Kind = "String", Data = "malicioso",
+            });
+            store.Save(record);
+
+            tweak.Revert(new UndoStore(_undoFile).Get("teste"));
+
+            Assert.Equal(7, Read(path, "Valor"));
+            Assert.Null(Read(foreign, "Injetado"));
+        }
+
+        [Fact]
+        public void Reverter_BackupAdulteradoVoltaAoPadraoDoWindows()
+        {
+            var path = _base + @"\Adulterado";
+            Write(path, "Valor", 7, RegistryValueKind.DWord);
+            var tweak = Tweak(RegistryChange.Dword(RegistryHive.CurrentUser, path, "Valor", 0, 1));
+            var record = ApplyWithUndo(tweak);
+            record.Registry[0].Kind = "Unknown";
+
+            tweak.Revert(record);
+
+            Assert.Equal(1, Read(path, "Valor")); // padrão do Windows, não o dado adulterado
+        }
+
+        [Theory]
+        [InlineData("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c")]
+        [InlineData("8C5E7FDA-E8BF-4A96-9A85-A6E23A8C635C", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c")]
+        [InlineData("4f7c0de1-0f1a-4c3b-9d4e-0f7a5e1a0001", "381b4222-f694-41f0-9685-ff5bb260df2e")] // a própria cópia do app
+        [InlineData("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c /import C:\\x.pow", "381b4222-f694-41f0-9685-ff5bb260df2e")]
+        [InlineData("", "381b4222-f694-41f0-9685-ff5bb260df2e")]
+        [InlineData(null, "381b4222-f694-41f0-9685-ff5bb260df2e")]
+        public void PlanoDeEnergia_ReverterSoAceitaGuidPuro(string stored, string expected)
+        {
+            var record = new UndoRecord("power-plan");
+            if (stored != null) record.Extra["previousScheme"] = stored;
+            Assert.Equal(expected, PowerPlanTweak.PreviousSchemeFor(record));
+        }
+
+        [Theory]
+        [InlineData(@"Software\App", @"Software\App\Sub", true)]
+        [InlineData(@"Software\App\Sub", @"Software\App\Sub", true)]
+        [InlineData("Software", @"Software\App", false)]
+        [InlineData(@"Software\Ap", @"Software\App", false)]
+        [InlineData(@"Software\Outro", @"Software\App", false)]
+        [InlineData(@"Software\App\", @"Software\App\Sub", false)]
+        public void Reverter_ChaveCriadaPrecisaSerAncestralDoCaminho(string createdKey, string path, bool expected)
+        {
+            Assert.Equal(expected, RegistryTweak.IsValidCreatedKey(createdKey, path));
         }
 
         [Fact]
