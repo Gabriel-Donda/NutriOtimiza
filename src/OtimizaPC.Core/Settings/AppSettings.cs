@@ -24,12 +24,14 @@ namespace OtimizaPC.Core.Settings
         /// <summary>Baixa a nova versão em segundo plano e instala ao fechar o app, sem perguntar.</summary>
         [DataMember] public bool AutoInstallUpdates { get; set; } = true;
 
-        /// <summary>Repositório do GitHub com as versões publicadas ("dono/nome"). Vazio = usa o repositório embutido no app.</summary>
+        /// <summary>
+        /// Campo de versões anteriores, mantido só para ler arquivos antigos. É ignorado: este arquivo pode ser
+        /// alterado sem privilégios de administrador, e o instalador baixado roda como administrador.
+        /// </summary>
         [DataMember] public string UpdateRepository { get; set; } = string.Empty;
 
-        /// <summary>Repositório efetivo: o configurado ou, se vazio, o embutido no app.</summary>
-        public string EffectiveUpdateRepository =>
-            string.IsNullOrWhiteSpace(UpdateRepository) ? AppInfo.DefaultUpdateRepository : UpdateRepository.Trim();
+        /// <summary>Sempre o repositório embutido no app; nunca vem deste arquivo.</summary>
+        public string EffectiveUpdateRepository => AppInfo.DefaultUpdateRepository;
 
         [DataMember] public DateTime? LastUpdateCheck { get; set; }
 

@@ -60,9 +60,6 @@ namespace OtimizaPC.App.ViewModels
         private bool _autoInstallUpdates;
 
         [ObservableProperty]
-        private string _updateRepository;
-
-        [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(CheckUpdatesCommand), nameof(InstallUpdateCommand))]
         private bool _isUpdating;
 
@@ -104,7 +101,6 @@ namespace OtimizaPC.App.ViewModels
             ForceAnimations = _settings.ForceAnimations;
             CheckUpdatesOnStartup = _settings.CheckUpdatesOnStartup;
             AutoInstallUpdates = _settings.AutoInstallUpdates;
-            UpdateRepository = _settings.UpdateRepository;
             _suppress = false;
             // A capacidade de renderização pode mudar com o app aberto (driver, acesso remoto)
             MotionService.StateChanged += (_, __) => RefreshAnimationsStatus();
@@ -132,8 +128,6 @@ namespace OtimizaPC.App.ViewModels
         }
 
         public bool IsUpdateReady => PendingInstaller != null;
-
-        public string RepositoryPlaceholder => string.IsNullOrEmpty(AppInfo.DefaultUpdateRepository) ? "dono/repositório" : AppInfo.DefaultUpdateRepository;
 
         public bool IsAdministrator => AppInfo.IsAdministrator;
 
@@ -211,20 +205,6 @@ namespace OtimizaPC.App.ViewModels
             _store.Save(_settings);
         }
 
-        partial void OnUpdateRepositoryChanged(string value)
-        {
-            if (_suppress) return;
-            var trimmed = (value ?? string.Empty).Trim();
-            if (trimmed.Length > 0 && !UpdateService.IsValidRepository(trimmed))
-            {
-                UpdateStatus = "Use o formato dono/repositório (ex.: minhaempresa/otimizapc).";
-                return;
-            }
-            _settings.UpdateRepository = trimmed;
-            _store.Save(_settings);
-            UpdateStatus = null;
-        }
-
         // ---------- Atualizações ----------
 
         /// <summary>Verificação silenciosa na abertura do app: só avisa se houver versão nova.</summary>
@@ -250,7 +230,7 @@ namespace OtimizaPC.App.ViewModels
             var repository = _settings.EffectiveUpdateRepository;
             if (!UpdateService.IsValidRepository(repository))
             {
-                if (!silent) UpdateStatus = "Informe o repositório do GitHub onde as versões são publicadas.";
+                if (!silent) UpdateStatus = "Este app não tem um repositório de atualizações configurado.";
                 return;
             }
 

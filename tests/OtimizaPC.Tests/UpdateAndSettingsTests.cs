@@ -263,10 +263,11 @@ namespace OtimizaPC.Tests
         }
 
         [Fact]
-        public void RepositorioEfetivo_VazioUsaPadraoEPreenchidoUsaValorAparado()
+        public void RepositorioEfetivo_SempreOEmbutidoMesmoComArquivoAlterado()
         {
+            // O settings.json fica numa pasta do usuário; trocar o repositório ali não pode mudar a origem do instalador.
             Assert.Equal(AppInfo.DefaultUpdateRepository, new AppSettings { UpdateRepository = "   " }.EffectiveUpdateRepository);
-            Assert.Equal("a/b", new AppSettings { UpdateRepository = "  a/b " }.EffectiveUpdateRepository);
+            Assert.Equal(AppInfo.DefaultUpdateRepository, new AppSettings { UpdateRepository = "atacante/repo" }.EffectiveUpdateRepository);
         }
 
         [Fact]

@@ -40,6 +40,12 @@ namespace OtimizaPC.Tweaks
             {
                 ClientOnly = true,
                 Changes = { String(HKLM, GamesTask, "Scheduling Category", "High", "Medium") },
+                // Até a 1.4 este ajuste também gravava estes valores; o desfazer antigo ainda pode restaurá-los.
+                LegacyChanges =
+                {
+                    Dword(HKLM, GamesTask, "Priority", 6, 2),
+                    String(HKLM, GamesTask, "SFIO Priority", "High", "Normal"),
+                },
             };
 
         private static IEnumerable<Tweak> All()
