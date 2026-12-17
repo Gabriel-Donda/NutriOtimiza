@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="OtimizaPC.Tests" />
+    <AssemblyMetadata Include="NutriOtimizaPublisherSha256" Value="$(NutriOtimizaPublisherSha256)"
+                      Condition="'$(NutriOtimizaPublisherSha256)' != ''" />
   </ItemGroup>
 
 </Project>

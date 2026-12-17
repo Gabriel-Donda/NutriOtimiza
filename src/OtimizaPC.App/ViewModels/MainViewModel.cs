@@ -50,8 +50,13 @@ namespace OtimizaPC.App.ViewModels
         [NotifyPropertyChangedFor(nameof(HasUpdateBanner))]
         private string _updateBanner;
 
+        [ObservableProperty]
+        private bool _hasSettingsSaveFailure;
+
         public MainViewModel(SensorService sensors, HardwareInfoService hardwareInfo, HealthService health, IDialogService dialogs, SettingsStore settingsStore)
         {
+            HasSettingsSaveFailure = settingsStore.HasSaveFailure;
+            settingsStore.SaveStatusChanged += (_, __) => HasSettingsSaveFailure = settingsStore.HasSaveFailure;
             var sensorSetup = new SensorSetupViewModel(sensors);
             Settings = new SettingsViewModel(settingsStore, dialogs, sensorSetup);
             Settings.UpdateFound += (_, __) =>

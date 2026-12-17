@@ -86,6 +86,11 @@ jobs:
             }
           }
 
+      - name: Testar instalação e atualização x64 no Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/test-upgrade.ps1
+
       - name: Enviar pacotes e checksums
         uses: actions/upload-artifact@v4
         with:

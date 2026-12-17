@@ -54,7 +54,7 @@ namespace OtimizaPC.App
 
             var settings = new SettingsStore();
             // O tema é aplicado antes de criar a janela: nenhum frame visível usa o tema padrão.
-            var appSettings = settings.Load();
+            var appSettings = settings.Current;
             ThemeService.Apply(appSettings.Theme);
             MotionService.Initialize(appSettings.AnimationsEnabled, appSettings.ForceAnimations);
 

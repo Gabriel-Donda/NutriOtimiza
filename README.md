@@ -116,13 +116,32 @@ Para publicar:
 
 1. Aumente `<Version>` em `Directory.Build.props`.
 2. Faça commit e push.
-3. Rode `pwsh tools/release.ps1` (opcional: `-Notes "texto"`; use `-DryRun` para simular sem alterar nada).
+3. Para releases após a 1.6.0, disponibilize um certificado de assinatura de código do publicador em `Cert:\CurrentUser\My` no Windows. Use o certificado criado por `tools/new-signing-certificate.ps1` (veja [Assinatura do instalador](#assinatura-do-instalador)), com acesso à chave privada.
+4. Rode `pwsh tools/release.ps1 -SigningCertificateThumbprint <thumbprint> -TimestampUrl <url-rfc3161> -SignToolPath <caminho-signtool.exe>`. Use `-DryRun` para simular ou `-Notes "texto"` para informar as notas.
+
+O empacotamento registra no aplicativo a impressão SHA-256 do certificado selecionado e gera os arquivos `.sha256` depois de assinar os instaladores. O atualizador confere a assinatura e o certificado esperado para versões posteriores à 1.6.0. Antes de trocar o certificado, planeje a distribuição de uma atualização de transição para as instalações que ainda confiam no certificado anterior.
+
+O teste de atualização da CI roda em uma máquina Windows descartável. Ele instala a 1.5.0, grava uma preferência, instala o pacote x64 gerado pelo build sobre a instalação anterior e verifica a abertura do aplicativo e a preferência gravada.
 
 O script roda o build, valida os `.sha256`, cria a tag `v{versão}` e a release com os instaladores, portáteis e checksums. O repositório precisa ser **público** para a atualização funcionar sem senha.
 
+### Assinatura do instalador
+
+O publicador usa um certificado de assinatura de código **autoassinado**. Para criá-lo uma única vez no Windows do desenvolvedor:
+
+```powershell
+powershell -File tools\new-signing-certificate.ps1 -BackupPath D:\cofre\nutriotimiza-assinatura.pfx
+```
+
+O script cria o certificado em `Cert:\CurrentUser\My` (RSA 3072, SHA-256, validade de 10 anos), pede uma senha e exporta o backup `.pfx` e o `.cer` público. No fim mostra o Thumbprint (usado em `-SigningCertificateThumbprint`), o SHA-256 (embutido no app pelo build) e o comando de release pronto, com `-TimestampUrl http://timestamp.digicert.com`. Se já existir um certificado com o mesmo nome, ele mostra o Thumbprint existente e não cria outro (a menos que receba `-Force`).
+
+Como o certificado não vem de uma autoridade confiável, o Windows responde "raiz não confiável" ao verificá-lo. O atualizador aceita esse caso **somente** quando o certificado do signatário tem exatamente o SHA-256 embutido no app; qualquer outra falha (arquivo alterado, sem assinatura, expirado, revogado) continua sendo recusada. Não instale o certificado como raiz confiável nas máquinas dos usuários.
+
+**Guarde o `.pfx` e a senha fora do PC** (cofre de senhas, pendrive guardado). Se o certificado for perdido, as instalações a partir da 1.6.1 não aceitarão mais atualizações automáticas, e será preciso reinstalar o app manualmente com a nova versão.
+
 ## Observações
 
-- **Assinatura digital:** os executáveis não são assinados. Até haver um certificado de assinatura de código, o Windows SmartScreen mostra o aviso "O Windows protegeu o computador" na primeira execução, e alguns antivírus podem desconfiar, já que o app altera registro e serviços.
+- **Assinatura digital:** o procedimento acima assina os instaladores. A edição portátil ainda pode exibir um aviso do Windows SmartScreen na primeira execução.
 - **Temperatura da CPU:** exige executar como administrador **e** ter o driver [PawnIO](https://pawnio.eu). Use **Instalar PawnIO** no Painel ou **Configurações → Sensores → Instalar driver**. O app instala pelo winget, acompanha a conclusão e reabre os sensores sem fechar o aplicativo. A solicitação de administrador do Windows pode aparecer. Sem winget, use **Site oficial do PawnIO**, instale o driver e clique em **Verificar sensores**. Driver instalado sem leitura gera um aviso específico: alguns equipamentos não expõem a temperatura e podem exigir reiniciar o Windows.
 - **Versão x86:** só é instalada em Windows 32 bits. Em Windows 64 bits, os sensores exigem o processo 64 bits.
 - **Logs:** ficam em `%LocalAppData%\NutriOtimiza\logs`.
