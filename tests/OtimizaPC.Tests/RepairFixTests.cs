@@ -38,6 +38,30 @@ namespace OtimizaPC.Tests
                 if (File.Exists(path)) File.Delete(path);
             }
         }
+
+        [Fact]
+        public void TelaAzul_ResolucaoNaoEscondeOcorrenciaPosterior()
+        {
+            var path = Path.Combine(Path.GetTempPath(), "nutri-fixed-crashes-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                var fixedAt = new DateTime(2026, 10, 27, 10, 0, 0, DateTimeKind.Local);
+                CrashResolutionStore.Record(path, CrashResolutionStore.KeyFor("0xEF"), "sfc", fixedAt, true, "ok");
+                var loaded = Assert.Single(CrashResolutionStore.Load(path));
+
+                var before = new CrashRecord { Code = "0x000000EF", When = fixedAt.AddHours(-2) };
+                var after = new CrashRecord { Code = "0x000000EF", When = fixedAt.AddMinutes(5) };
+                Assert.True(CrashResolutionStore.IsResolved(before, loaded));
+                Assert.False(CrashResolutionStore.IsResolved(after, loaded));
+
+                var unverified = CrashResolutionStore.Record(path, CrashResolutionStore.KeyFor("0xEF"), "sfc", fixedAt, false, "falhou");
+                Assert.False(CrashResolutionStore.IsResolved(before, unverified));
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
         [Fact]
         public void Catalogo_AceitaProviderCaseInsensitiveEAliasesDeDiscoENtfs()
         {

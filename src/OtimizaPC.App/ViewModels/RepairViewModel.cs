@@ -409,8 +409,8 @@ namespace OtimizaPC.App.ViewModels
             _isAnyRunning = isAnyRunning;
             _notifyOthers = notifyOthers;
 
-            // Verifica resolucao pelo stop code -- uma unica resolucao cobre todas as ocorrencias do mesmo code
-            IsResolved = !string.IsNullOrEmpty(record.Code) && CrashResolutionStore.IsResolved(record.Code);
+            // Uma resolucao cobre as ocorrencias do mesmo stop code ate o momento da correcao; as posteriores ficam abertas
+            IsResolved = CrashResolutionStore.IsResolved(record);
 
             // Monta os fix items para este stop code
             var rawFixes = CrashFixCatalog.For(record.Code);
@@ -491,7 +491,7 @@ namespace OtimizaPC.App.ViewModels
                     localCts.Token, fixItem.NeedsConfirmation);
 
                 var fixedAt = DateTime.Now;
-                // Registra no store pelo stop code -- cobre TODAS as ocorrencias do mesmo codigo
+                // Registra no store pelo stop code -- cobre as ocorrencias do mesmo codigo ate agora
                 CrashResolutionStore.Record(Record.Code, fixItem.Id, fixedAt, result.Success, result.Summary);
 
                 FixResult = new EventFixResultViewModel

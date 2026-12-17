@@ -11,7 +11,7 @@ namespace OtimizaPC.Repair.Fixes
     /// <summary>
     /// Entrada de resolução para uma tela azul, persistida em JSON.
     /// A chave é o stop code normalizado (ex.: "0x000000EF"), de forma que
-    /// corrigir UMA ocorrência resolve automaticamente TODAS as outras com o mesmo código.
+    /// corrigir UMA ocorrência resolve todas as anteriores com o mesmo código (as posteriores continuam abertas).
     /// </summary>
     [DataContract]
     public sealed class CrashResolution
@@ -38,8 +38,8 @@ namespace OtimizaPC.Repair.Fixes
     ///
     /// <para>
     /// <b>Chave de agrupamento:</b> o stop code normalizado (ex. "0x000000EF").
-    /// Corrigir qualquer ocorrência com aquele código marca todas as outras como resolvidas,
-    /// porque a causa-raiz é a mesma — exatamente o comportamento pedido pelo usuário.
+    /// Corrigir qualquer ocorrência com aquele código marca como resolvidas todas as que aconteceram
+    /// até a correção, porque a causa-raiz é a mesma. Uma nova ocorrência depois disso aparece aberta.
     /// </para>
     ///
     /// <para>
@@ -119,8 +119,9 @@ namespace OtimizaPC.Repair.Fixes
         // ── Verificação ──────────────────────────────────────────────────────────
 
         /// <summary>
-        /// Retorna true se o stop code do record foi corrigido com verificação positiva.
-        /// Como a chave é o stop code, qualquer ocorrência do mesmo código é considerada resolvida.
+        /// Retorna true se o stop code do record foi corrigido com verificação positiva
+        /// e a ocorrência aconteceu até o momento da correção.
+        /// Uma tela azul com o mesmo código depois da correção continua aberta: o problema voltou.
         /// </summary>
         public static bool IsResolved(CrashRecord record)
         {
@@ -129,21 +130,14 @@ namespace OtimizaPC.Repair.Fixes
         }
 
         public static bool IsResolved(CrashRecord record, CrashResolution item) =>
-            item != null && item.Verified && record != null && !string.IsNullOrEmpty(record.Code);
-
-        /// <summary>Sobrecarga que aceita o stop code diretamente.</summary>
-        public static bool IsResolved(string stopCode)
-        {
-            if (string.IsNullOrWhiteSpace(stopCode)) return false;
-            var item = Get(stopCode);
-            return item != null && item.Verified;
-        }
+            item != null && item.Verified && record != null && !string.IsNullOrEmpty(record.Code)
+            && record.When <= item.FixedAt;
 
         // ── Escrita ──────────────────────────────────────────────────────────────
 
         /// <summary>
         /// Registra a resolução de um stop code. Substituirá qualquer entrada anterior com o mesmo código.
-        /// Como a chave é o stop code, isso resolve automaticamente TODAS as ocorrências daquele código.
+        /// Como a chave é o stop code, isso resolve todas as ocorrências anteriores daquele código.
         /// </summary>
         public static CrashResolution Record(CrashRecord record, string fixId, DateTime fixedAt, bool verified, string result) =>
             Record(FilePath, KeyFor(record), fixId, fixedAt, verified, result);

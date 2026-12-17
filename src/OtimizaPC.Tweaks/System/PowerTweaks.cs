@@ -21,6 +21,7 @@ namespace OtimizaPC.Tweaks.SystemTools
         private const string PreviousKey = "previousScheme";
 
         private static readonly Regex GuidPattern = new Regex(@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+        private static readonly Regex ExactGuid = new Regex(@"\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z");
 
         public PowerPlanTweak()
             : base("power-plan", "Plano de energia de desempenho máximo",
@@ -65,9 +66,23 @@ namespace OtimizaPC.Tweaks.SystemTools
 
         public override void Revert(UndoRecord record)
         {
-            var previous = record != null && record.Extra.TryGetValue(PreviousKey, out var guid) ? guid : Balanced;
-            if (previous.Equals(OwnUltimate, StringComparison.OrdinalIgnoreCase)) previous = Balanced;
-            CommandRunner.RunChecked("powercfg.exe", $"/setactive {previous}");
+            CommandRunner.RunChecked("powercfg.exe", $"/setactive {PreviousSchemeFor(record)}");
+        }
+
+        /// <summary>
+        /// O registro de desfazer pode ser alterado sem privilégios: só aceita um GUID puro,
+        /// que vai para a linha de comando do powercfg executado como administrador.
+        /// </summary>
+        internal static string PreviousSchemeFor(UndoRecord record)
+        {
+            string previous = null;
+            if (record?.Extra != null) record.Extra.TryGetValue(PreviousKey, out previous);
+            if (previous == null || !ExactGuid.IsMatch(previous))
+            {
+                if (previous != null) Log.Warn("Plano de energia anterior inválido no registro de desfazer; usando o Equilibrado.");
+                return Balanced;
+            }
+            return previous.Equals(OwnUltimate, StringComparison.OrdinalIgnoreCase) ? Balanced : previous.ToLowerInvariant();
         }
 
         private static string ActiveScheme()

@@ -16,6 +16,12 @@ namespace OtimizaPC.Tweaks.Registry
 
         public List<RegistryChange> Changes { get; } = new List<RegistryChange>();
 
+        /// <summary>
+        /// Valores que versões anteriores desta otimização gravavam e que hoje ela não grava mais.
+        /// Só servem para aceitar registros de desfazer antigos; nunca são aplicados.
+        /// </summary>
+        public List<RegistryChange> LegacyChanges { get; } = new List<RegistryChange>();
+
         public override bool RequiresAdmin => Changes.Any(c => c.Hive != RegistryHive.CurrentUser);
 
         public override TweakState GetState()
@@ -81,11 +87,26 @@ namespace OtimizaPC.Tweaks.Registry
 
         public override void Revert(UndoRecord record)
         {
-            if (record != null && record.Registry.Count > 0)
+            if (record?.Registry != null && record.Registry.Count > 0)
             {
+                // O registro de desfazer fica numa pasta que o usuário pode alterar sem ser administrador.
+                // Só restaura os valores que esta otimização declara; o resto é ignorado.
+                var restored = new List<RegistryBackup>();
                 // Ordem inversa: desfaz primeiro o que foi alterado por último
                 foreach (var backup in Enumerable.Reverse(record.Registry))
-                    Restore(backup);
+                {
+                    if (!TryValidateBackup(backup, out var hive, out var reason))
+                    {
+                        Log.Warn($"Registro de desfazer ignorado em '{Id}': {reason} ({backup?.Hive}\\{backup?.Path}\\{backup?.Name})");
+                        continue;
+                    }
+                    Restore(hive, backup);
+                    restored.Add(backup);
+                }
+
+                // Valores sem backup válido voltam ao padrão do Windows, como se não houvesse registro de desfazer
+                foreach (var change in Changes.Where(c => !restored.Any(b => Matches(b, c))))
+                    RestoreDefault(change);
             }
             else
             {
@@ -94,6 +115,77 @@ namespace OtimizaPC.Tweaks.Registry
             }
             AfterRevert();
         }
+
+        /// <summary>
+        /// Aceita só backups de valores declarados em <see cref="Changes"/> ou <see cref="LegacyChanges"/>,
+        /// com tipo e dados legíveis e chave criada dentro do próprio caminho.
+        /// </summary>
+        internal bool TryValidateBackup(RegistryBackup backup, out RegistryHive hive, out string reason)
+        {
+            hive = default(RegistryHive);
+            reason = null;
+            if (backup == null)
+            {
+                reason = "entrada vazia";
+                return false;
+            }
+
+            var declared = Changes.Concat(LegacyChanges).FirstOrDefault(c => Matches(backup, c));
+            if (declared == null)
+            {
+                reason = "valor não pertence a esta otimização";
+                return false;
+            }
+            hive = declared.Hive;
+
+            if (backup.Existed)
+            {
+                if (!Enum.TryParse(backup.Kind, ignoreCase: false, out RegistryValueKind kind) || !RestorableKinds.Contains(kind))
+                {
+                    reason = "tipo de valor inválido";
+                    return false;
+                }
+                try
+                {
+                    if (backup.Data == null) throw new FormatException();
+                    RegistryChange.Deserialize(backup.Data, kind);
+                }
+                catch (Exception ex) when (ex is FormatException || ex is OverflowException)
+                {
+                    reason = "dados ilegíveis";
+                    return false;
+                }
+            }
+            else if (!string.IsNullOrEmpty(backup.CreatedKey) && !IsValidCreatedKey(backup.CreatedKey, declared.Path))
+            {
+                reason = "chave criada fora do caminho do valor";
+                return false;
+            }
+
+            return true;
+        }
+
+        private static readonly RegistryValueKind[] RestorableKinds =
+        {
+            RegistryValueKind.String, RegistryValueKind.ExpandString, RegistryValueKind.DWord,
+            RegistryValueKind.QWord, RegistryValueKind.Binary, RegistryValueKind.MultiString,
+        };
+
+        private static bool Matches(RegistryBackup backup, RegistryChange change) =>
+            backup != null
+            && string.Equals(backup.Hive, change.Hive.ToString(), StringComparison.Ordinal)
+            && string.Equals(backup.Path, change.Path, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(backup.Name ?? string.Empty, change.Name, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>A chave criada é o próprio caminho ou um ancestral dele com pelo menos dois níveis (nunca "SOFTWARE").</summary>
+        internal static bool IsValidCreatedKey(string createdKey, string path) =>
+            createdKey.IndexOf('\\') > 0
+            && !createdKey.EndsWith("\\", StringComparison.Ordinal)
+            && IsSameOrBelow(path, createdKey);
+
+        private static bool IsSameOrBelow(string path, string key) =>
+            string.Equals(path, key, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(key + "\\", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Ação extra após aplicar (ex.: parar um serviço).</summary>
         protected virtual void AfterApply()
@@ -104,9 +196,8 @@ namespace OtimizaPC.Tweaks.Registry
         {
         }
 
-        private static void Restore(RegistryBackup backup)
+        private static void Restore(RegistryHive hive, RegistryBackup backup)
         {
-            var hive = (RegistryHive)Enum.Parse(typeof(RegistryHive), backup.Hive);
             using (var root = RegistryAccess.BaseKey(hive))
             {
                 if (backup.Existed)
@@ -121,7 +212,7 @@ namespace OtimizaPC.Tweaks.Registry
                 }
 
                 // O valor não existia: remove e, se o app criou chaves para ele, apaga as que ficaram vazias
-                DeleteValueAndPrune(root, backup.Path, backup.Name, backup.CreatedKey);
+                DeleteValueAndPrune(root, backup.Path, backup.Name ?? string.Empty, backup.CreatedKey);
             }
         }
 
@@ -154,7 +245,7 @@ namespace OtimizaPC.Tweaks.Registry
                 key.DeleteValue(name, throwOnMissingValue: false);
             }
 
-            if (string.IsNullOrEmpty(topKey) || !path.StartsWith(topKey, StringComparison.OrdinalIgnoreCase)) return;
+            if (string.IsNullOrEmpty(topKey) || !IsSameOrBelow(path, topKey)) return;
 
             var current = path;
             while (current.Length >= topKey.Length)
