@@ -28,6 +28,13 @@ namespace OtimizaPC.Core
             }
         }
 
+        /// <summary>
+        /// Pasta para dados que o app obedece com privilégios elevados (%ProgramData%\NutriOtimiza).
+        /// Só administradores gravam nela; veja <see cref="Security.ProtectedPath.CheckPrivateDirectory"/>.
+        /// </summary>
+        public static string ProtectedDataDirectory =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Name);
+
         public static bool IsAdministrator
         {
             get

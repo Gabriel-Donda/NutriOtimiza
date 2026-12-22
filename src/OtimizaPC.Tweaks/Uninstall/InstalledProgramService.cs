@@ -22,18 +22,65 @@ namespace OtimizaPC.Tweaks.Uninstall
         public IReadOnlyList<InstalledProgram> ListInstalled()
         {
             var programs = new List<InstalledProgram>();
-            if (Environment.Is64BitOperatingSystem)
-                ReadPrograms(RegistryHive.LocalMachine, RegistryView.Registry64, programs);
-
-            ReadPrograms(RegistryHive.LocalMachine, RegistryView.Registry32, programs);
-
-            // O caminho em HKCU é compartilhado entre as visões nos sistemas suportados.
-            ReadPrograms(RegistryHive.CurrentUser,
-                Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Registry32, programs);
+            foreach (var (hive, view) in Sources())
+            {
+                ReadEntries(hive, view, (name, values) =>
+                {
+                    var program = Parse(values, hive, view, name);
+                    if (program != null) programs.Add(program);
+                });
+            }
             return Deduplicate(programs);
         }
 
-        private static void ReadPrograms(RegistryHive hive, RegistryView view, List<InstalledProgram> programs)
+        /// <summary>
+        /// Pastas usadas por todos os outros programas registrados, inclusive componentes ocultos que não aparecem na lista.
+        /// </summary>
+        public IReadOnlyList<string> ListPathsInUse(InstalledProgram except)
+        {
+            var paths = new List<string>();
+            foreach (var (hive, view) in Sources())
+            {
+                ReadEntries(hive, view, (name, values) =>
+                {
+                    if (hive == except.Hive && view == except.View &&
+                        string.Equals(name, except.SubKeyName, StringComparison.OrdinalIgnoreCase)) return;
+                    paths.AddRange(PathsOf(values, File.Exists));
+                });
+            }
+            return paths;
+        }
+
+        internal static IEnumerable<string> PathsOf(IReadOnlyDictionary<string, object> values, Func<string, bool> fileExists)
+        {
+            var location = ReadText(values, "InstallLocation")?.Trim('"');
+            if (!string.IsNullOrWhiteSpace(location)) yield return Environment.ExpandEnvironmentVariables(location);
+
+            // Muitos programas não informam InstallLocation; o ícone e o desinstalador mostram onde eles estão
+            var icon = ReadText(values, "DisplayIcon");
+            var comma = icon?.LastIndexOf(',') ?? -1;
+            if (comma > 0 && int.TryParse(icon.Substring(comma + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                icon = icon.Substring(0, comma);
+            UninstallCommandParser.TryParse(ReadText(values, "UninstallString"), out var uninstaller, out _);
+
+            foreach (var candidate in new[] { icon, uninstaller })
+            {
+                if (string.IsNullOrWhiteSpace(candidate)) continue;
+                var file = Environment.ExpandEnvironmentVariables(candidate.Trim().Trim('"'));
+                var separator = file.LastIndexOf('\\');
+                if (separator > 0 && fileExists(file)) yield return file.Substring(0, separator);
+            }
+        }
+
+        private static IEnumerable<(RegistryHive Hive, RegistryView View)> Sources()
+        {
+            if (Environment.Is64BitOperatingSystem) yield return (RegistryHive.LocalMachine, RegistryView.Registry64);
+            yield return (RegistryHive.LocalMachine, RegistryView.Registry32);
+            // O caminho em HKCU é compartilhado entre as visões nos sistemas suportados.
+            yield return (RegistryHive.CurrentUser, Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Registry32);
+        }
+
+        private static void ReadEntries(RegistryHive hive, RegistryView view, Action<string, IReadOnlyDictionary<string, object>> read)
         {
             try
             {
@@ -50,9 +97,7 @@ namespace OtimizaPC.Tweaks.Uninstall
                             {
                                 if (key == null) continue;
 
-                                var values = ValueNames.ToDictionary(valueName => valueName, valueName => key.GetValue(valueName));
-                                var program = Parse(values, hive, view, name);
-                                if (program != null) programs.Add(program);
+                                read(name, ValueNames.ToDictionary(valueName => valueName, valueName => key.GetValue(valueName)));
                             }
                         }
                         catch (Exception ex) when (IsRegistryAccessError(ex))

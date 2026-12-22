@@ -6,7 +6,9 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Threading;
+using System.Xml.Linq;
 using OtimizaPC.Core;
+using OtimizaPC.Core.Security;
 
 namespace OtimizaPC.Cleaning
 {
@@ -47,6 +49,16 @@ namespace OtimizaPC.Cleaning
         }
     }
 
+    /// <summary>O executável está num lugar que usuários comuns alteram, e por isso não pode ser agendado com privilégios elevados.</summary>
+    public sealed class UnsafeExecutableException : InvalidOperationException
+    {
+        public UnsafeExecutableException(string path)
+            : base($"O {AppInfo.Name} está em uma pasta que qualquer usuário pode alterar ({Path.GetDirectoryName(path)}). " +
+                   "A limpeza agendada roda como administrador; instale o app pelo instalador, em Arquivos de Programas, para usá-la.")
+        {
+        }
+    }
+
     /// <summary>Tarefa semanal no Agendador de Tarefas do Windows que executa a limpeza automática.</summary>
     public static class ScheduledCleanup
     {
@@ -55,8 +67,30 @@ namespace OtimizaPC.Cleaning
 
         public static bool IsEnabled() => QueryEnabled() == true;
 
+        /// <summary>Executável de uma tarefa já criada que qualquer usuário pode trocar (versões até a 1.6.0 permitiam); null se está tudo certo.</summary>
+        public static string FindUnsafeExecutable()
+        {
+            string command = null;
+            if (!WithTask(task => command = ReadCommand((string)InvokeSchedulerMember(task, "Xml")))) return null;
+            return command == null || ProtectedPath.IsFileProtected(command) ? null : command;
+        }
+
+        internal static string ReadCommand(string taskXml)
+        {
+            var command = XDocument.Parse(taskXml).Descendants().FirstOrDefault(e => e.Name.LocalName == "Command")?.Value;
+            return string.IsNullOrWhiteSpace(command) ? null : Environment.ExpandEnvironmentVariables(command.Trim().Trim('"'));
+        }
+
         // Null indica que a tarefa ou sua pasta está ausente.
         private static bool? QueryEnabled(bool checkEnabled = true)
+        {
+            var enabled = false;
+            var found = WithTask(task => enabled = !checkEnabled || (bool)InvokeSchedulerMember(task, "Enabled"));
+            return found ? enabled : (bool?)null;
+        }
+
+        /// <summary>Abre a tarefa no Agendador; false se ela ou sua pasta não existe.</summary>
+        private static bool WithTask(Action<object> read)
         {
             var service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", throwOnError: true));
             object folder = null;
@@ -72,14 +106,15 @@ namespace OtimizaPC.Cleaning
                 }
                 catch (TargetInvocationException ex) when (IsMissingTask(ex.InnerException.HResult))
                 {
-                    return null;
+                    return false;
                 }
                 catch (Exception ex) when (IsMissingTask(ex.HResult))
                 {
-                    return null;
+                    return false;
                 }
 
-                return !checkEnabled || (bool)InvokeSchedulerMember(task, "Enabled");
+                read(task);
+                return true;
             }
             finally
             {
@@ -104,6 +139,10 @@ namespace OtimizaPC.Cleaning
         /// <summary>Cria ou substitui a tarefa semanal de domingo ao meio-dia.</summary>
         public static void Enable(string executablePath)
         {
+            // A tarefa roda elevada e sem perguntar: quem puder trocar o executável vira administrador
+            if (!ProtectedPath.IsFileProtected(executablePath))
+                throw new UnsafeExecutableException(executablePath);
+
             var xmlPath = Path.Combine(Path.GetTempPath(), AppInfo.Name + "-" + Guid.NewGuid().ToString("N") + ".xml");
             try
             {

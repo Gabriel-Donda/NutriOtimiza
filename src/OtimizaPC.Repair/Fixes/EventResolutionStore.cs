@@ -6,6 +6,7 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.ServiceProcess;
 using System.Text;
+using OtimizaPC.Core;
 using OtimizaPC.Repair.Diagnostics;
 
 namespace OtimizaPC.Repair.Fixes
@@ -24,8 +25,7 @@ namespace OtimizaPC.Repair.Fixes
     {
         private static readonly object Gate = new object();
 
-        public static string FilePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NutriOtimiza", "fixed-events.json");
+        public static string FilePath => Path.Combine(AppInfo.DataDirectory, "fixed-events.json");
 
         public static string KeyFor(EventSummary summary) => summary == null ? string.Empty
             : (summary.Provider ?? string.Empty).Trim().ToLowerInvariant() + "|" + summary.EventId + "|" + (summary.Subject ?? string.Empty).Trim().ToLowerInvariant();

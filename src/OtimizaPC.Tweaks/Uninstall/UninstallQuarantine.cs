@@ -4,11 +4,10 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
-using System.Security;
-using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.RegularExpressions;
 using OtimizaPC.Core;
+using OtimizaPC.Core.Security;
 using static OtimizaPC.Tweaks.Uninstall.UninstallQuarantineFiles;
 
 namespace OtimizaPC.Tweaks.Uninstall
@@ -53,16 +52,13 @@ namespace OtimizaPC.Tweaks.Uninstall
         private static readonly Regex OperationName = new Regex(
             @"\A(?<date>[0-9]{8}-[0-9]{6})_(?<name>[\p{L}\p{Nd} _.-]{1,60})_[0-9a-f]{32}\z",
             RegexOptions.CultureInvariant);
-        private static readonly SecurityIdentifier Administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-        private static readonly SecurityIdentifier SystemAccount = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         private readonly LeftoverScanner _scanner;
         private readonly string _root;
 
         public UninstallQuarantine(LeftoverScanner scanner)
         {
             _scanner = scanner;
-            _root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                AppInfo.Name, "UninstallQuarantine");
+            _root = Path.Combine(AppInfo.ProtectedDataDirectory, "UninstallQuarantine");
         }
 
         public UninstallQuarantineResult Remove(InstalledProgram program, IReadOnlyList<UninstallLeftover> selected)
@@ -202,15 +198,24 @@ namespace OtimizaPC.Tweaks.Uninstall
             Log.Info("Quarentena do desinstalador excluída definitivamente: " + operation.Id);
         }
 
+        /// <summary>Exclui o que passou do prazo. Chamado ao abrir o app e na limpeza agendada, não só na tela do desinstalador.</summary>
         public void PurgeExpired()
+        {
+            var now = DateTime.UtcNow;
+            DeleteWhere(created => IsExpired(created, now));
+        }
+
+        /// <summary>Exclui toda a quarentena, a pedido do usuário, ao desinstalar o app.</summary>
+        public void DeleteAll() => DeleteWhere(_ => true);
+
+        private void DeleteWhere(Func<DateTime, bool> shouldDelete)
         {
             if (!CheckRoot(create: false)) return;
 
-            var now = DateTime.UtcNow;
             foreach (var path in Directory.GetDirectories(_root))
             {
                 var id = Path.GetFileName(path);
-                if (!TryReadId(id, out var created, out _) || !IsExpired(created, now)) continue;
+                if (!TryReadId(id, out var created, out _) || !shouldDelete(created)) continue;
 
                 try
                 {
@@ -218,7 +223,7 @@ namespace OtimizaPC.Tweaks.Uninstall
                 }
                 catch (Exception ex) when (IsOperationError(ex))
                 {
-                    Log.Error("Falha ao excluir quarentena expirada: " + id, ex);
+                    Log.Error("Falha ao excluir a quarentena: " + id, ex);
                 }
             }
         }
@@ -316,36 +321,9 @@ namespace OtimizaPC.Tweaks.Uninstall
             if (!IsSafeDirectory(Path.GetDirectoryName(appDirectory)))
                 throw new IOException("O caminho de ProgramData não é seguro.");
 
-            return CheckPrivateDirectory(appDirectory, create) && CheckPrivateDirectory(_root, create);
+            // Os arquivos .reg são importados com privilégios elevados. Só administradores e SYSTEM podem gravá-los.
+            return ProtectedPath.CheckPrivateDirectory(appDirectory, create) && ProtectedPath.CheckPrivateDirectory(_root, create);
         }
-
-        private static bool CheckPrivateDirectory(string path, bool create)
-        {
-            if (!Exists(path))
-            {
-                if (!create) return false;
-
-                // Os arquivos .reg são importados com privilégios elevados. Só administradores e SYSTEM podem gravá-los.
-                var security = new DirectorySecurity();
-                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-                security.SetOwner(Administrators);
-                foreach (var sid in new[] { Administrators, SystemAccount })
-                    security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
-                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None,
-                        AccessControlType.Allow));
-                Directory.CreateDirectory(path, security);
-            }
-
-            if (!IsSafeDirectory(path)) throw new IOException("O caminho da quarentena não é seguro.");
-            var acl = Directory.GetAccessControl(path, AccessControlSections.Owner | AccessControlSections.Access);
-            if (!IsTrustedSid(acl.GetOwner(typeof(SecurityIdentifier))) ||
-                acl.GetAccessRules(true, true, typeof(SecurityIdentifier)).OfType<FileSystemAccessRule>()
-                    .Any(rule => rule.AccessControlType == AccessControlType.Allow && !IsTrustedSid(rule.IdentityReference)))
-                throw new SecurityException("A pasta da quarentena tem permissões incompatíveis.");
-            return true;
-        }
-
-        private static bool IsTrustedSid(IdentityReference sid) => Administrators.Equals(sid) || SystemAccount.Equals(sid);
 
         private static string CurrentUserSid()
         {
