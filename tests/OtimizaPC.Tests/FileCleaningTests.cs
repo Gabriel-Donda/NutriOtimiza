@@ -1,5 +1,9 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
+using OtimizaPC.Cleaning;
 using System.Threading;
 using OtimizaPC.Cleaning.Files;
 using Xunit;
@@ -82,6 +86,52 @@ namespace OtimizaPC.Tests
                 Assert.False(File.Exists(file));
                 Assert.Empty(Directory.GetFileSystemEntries(root));
             }
+        }
+
+        [Fact]
+        public async Task Delete_AoCancelarPreservaResultadoParcial()
+        {
+            using (var temp = new TempFolder())
+            using (var cts = new CancellationTokenSource())
+            {
+                var first = temp.File("primeiro.tmp", 125);
+                var second = temp.File("segundo.tmp", 50);
+                var scan = FileScanner.Scan(new[] { new FileTarget(temp.Path) }, CancellationToken.None);
+                scan.Files = new CancelAfterFirstFile(first, second, cts);
+
+                var error = await Assert.ThrowsAsync<CleanupCancelledException>(() =>
+                    Task.Run(() => FileDeleter.Delete(scan, cts.Token), cts.Token));
+
+                Assert.Equal(125, error.Result.FreedBytes);
+                Assert.Equal(1, error.Result.Deleted);
+                Assert.False(File.Exists(first));
+                Assert.True(File.Exists(second));
+            }
+        }
+
+        private sealed class CancelAfterFirstFile : IReadOnlyCollection<string>
+        {
+            private readonly string _first;
+            private readonly string _second;
+            private readonly CancellationTokenSource _cts;
+
+            public CancelAfterFirstFile(string first, string second, CancellationTokenSource cts)
+            {
+                _first = first;
+                _second = second;
+                _cts = cts;
+            }
+
+            public int Count => 2;
+
+            public IEnumerator<string> GetEnumerator()
+            {
+                yield return _first;
+                _cts.Cancel();
+                yield return _second;
+            }
+
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
         }
 
         [Fact]

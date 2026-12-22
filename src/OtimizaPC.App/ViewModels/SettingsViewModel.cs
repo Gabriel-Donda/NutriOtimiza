@@ -94,7 +94,7 @@ namespace OtimizaPC.App.ViewModels
             SensorSetup = sensorSetup;
             _store = store;
             _dialogs = dialogs;
-            _settings = store.Load();
+            _settings = store.Current;
 
             _suppress = true;
             ThemeIndex = (int)_settings.Theme;

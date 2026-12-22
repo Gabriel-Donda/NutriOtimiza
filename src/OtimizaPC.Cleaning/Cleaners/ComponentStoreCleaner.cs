@@ -54,7 +54,7 @@ namespace OtimizaPC.Cleaning.Cleaners
                 if (process.ExitCode != 0)
                 {
                     Log.Warn("DISM StartComponentCleanup terminou com código " + process.ExitCode);
-                    return new CleanResult { FreedBytes = freed, Note = $"O DISM terminou com código {process.ExitCode}" };
+                    return new CleanResult { FreedBytes = freed, HasErrors = true, Note = $"O DISM terminou com código {process.ExitCode}" };
                 }
                 return new CleanResult { FreedBytes = freed, Deleted = 1 };
             }

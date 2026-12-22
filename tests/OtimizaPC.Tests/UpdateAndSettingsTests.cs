@@ -120,6 +120,45 @@ namespace OtimizaPC.Tests
         }
 
         [Fact]
+        public void Instalador_AceitaLegadoEAposOLimiteExigePublicador()
+        {
+            using (var temp = new TempFolder())
+            using (var stream = File.OpenRead(temp.File("setup.exe")))
+            {
+                InstallerSignature.Validate(stream, new Version(1, 6, 0, 0));
+                var error = Assert.Throws<InvalidOperationException>(() =>
+                    InstallerSignature.Validate(stream, new Version(1, 6, 1)));
+                Assert.Contains("publicador", error.Message);
+            }
+        }
+
+        [Fact]
+        public void Instalador_RecusaArquivoSemAssinaturaValida()
+        {
+            using (var temp = new TempFolder())
+            using (var stream = File.OpenRead(temp.File("setup.exe")))
+            {
+                var error = Assert.Throws<InvalidOperationException>(() =>
+                    InstallerSignature.Verify(stream, new string('A', 64)));
+                Assert.Contains("assinatura do instalador não é válida", error.Message);
+            }
+        }
+
+        [Theory]
+        [InlineData(0x00000000u, true, true)]   // assinatura confiável pelo Windows e publicador esperado
+        [InlineData(0x00000000u, false, false)] // assinatura confiável, mas de outro publicador
+        [InlineData(0x800B0109u, true, true)]   // CERT_E_UNTRUSTEDROOT (autoassinado) aceito só com o pin
+        [InlineData(0x800B0109u, false, false)] // CERT_E_UNTRUSTEDROOT sem o pin é recusado
+        [InlineData(0x80096010u, true, false)]  // TRUST_E_BAD_DIGEST: arquivo alterado, recusado mesmo com o pin
+        [InlineData(0x800B0100u, true, false)]  // TRUST_E_NOSIGNATURE
+        [InlineData(0x800B0101u, true, false)]  // CERT_E_EXPIRED
+        [InlineData(0x800B010Cu, true, false)]  // CERT_E_REVOKED
+        public void Instalador_AceitaRaizNaoConfiavelSomenteComPinDoPublicador(uint result, bool publisherMatches, bool accepted)
+        {
+            Assert.Equal(accepted, InstallerSignature.IsAcceptedTrustResult(unchecked((int)result), publisherMatches));
+        }
+
+        [Fact]
         public void Instalador_RecusaArquivoAlteradoDepoisDaVerificacaoELimpaPasta()
         {
             var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -186,6 +225,33 @@ namespace OtimizaPC.Tests
             finally
             {
                 if (File.Exists(file)) File.Delete(file);
+            }
+        }
+
+        [Fact]
+        public void Configuracoes_InformamFalhaDeGravacaoEPermitemTentarNovamente()
+        {
+            using (var temp = new TempFolder())
+            {
+                var path = temp.Folder("settings.json");
+                var store = new SettingsStore(path);
+                store.Current.Theme = ThemePreference.Light;
+                var statusChanges = new System.Collections.Generic.List<bool>();
+                store.SaveStatusChanged += (_, __) => statusChanges.Add(store.HasSaveFailure);
+
+                Assert.False(store.TrySave(store.Current));
+                Assert.True(store.HasSaveFailure);
+                Assert.True(Directory.Exists(path));
+                Assert.Empty(Directory.GetFiles(temp.Path));
+                Assert.Equal(ThemePreference.Light, store.Current.Theme);
+
+                Directory.Delete(path);
+                store.Current.CollapsedCleanupGroups.Add("Navegadores");
+                Assert.True(store.TrySave(store.Current));
+                Assert.False(store.HasSaveFailure);
+                Assert.Equal(new[] { true, false }, statusChanges);
+                Assert.Equal(ThemePreference.Light, store.Load().Theme);
+                Assert.Equal(new[] { "Navegadores" }, store.Load().CollapsedCleanupGroups);
             }
         }
 
