@@ -51,17 +51,49 @@ namespace OtimizaPC.Tweaks.Apps
         private readonly Func<string, PowerShellResult> _run;
         private readonly Func<string, bool> _fileExists;
         private readonly Action<string> _openStore;
+        private readonly Func<string, bool> _isTrustedLocation;
 
         public AppxService(string removedFile = null)
             : this(removedFile, script => PowerShellRunner.Run(script), File.Exists, uri => { Process.Start(uri); }) { }
 
         internal AppxService(string removedFile, Func<string, PowerShellResult> run,
-            Func<string, bool> fileExists, Action<string> openStore)
+            Func<string, bool> fileExists, Action<string> openStore, Func<string, bool> isTrustedLocation = null)
         {
+            _isTrustedLocation = isTrustedLocation ?? IsSystemAppLocation;
             _run = run;
             _fileExists = fileExists;
             _openStore = openStore;
             _removedFile = removedFile ?? Path.Combine(AppInfo.DataDirectory, "removed-apps.json");
+        }
+
+        /// <summary>
+        /// O local vem de removed-apps.json, que o usuário pode alterar, e é registrado com privilégios elevados.
+        /// Só vale o que está nas pastas de apps do Windows, onde usuários comuns não gravam.
+        /// </summary>
+        internal static bool IsSystemAppLocation(string location)
+        {
+            var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            return IsBelowAny(location, new[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps"),
+                Path.Combine(windows, "SystemApps"),
+                Path.Combine(windows, "ImmersiveControlPanel"),
+                Path.Combine(windows, "PrintDialog"),
+            });
+        }
+
+        internal static bool IsBelowAny(string location, IEnumerable<string> roots)
+        {
+            try
+            {
+                var path = Path.GetFullPath(location).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return roots.Any(root => Path.IsPathRooted(root) &&
+                    path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is IOException)
+            {
+                return false;
+            }
         }
 
         public IReadOnlyList<AppPackage> ListInstalled()
@@ -208,7 +240,9 @@ namespace OtimizaPC.Tweaks.Apps
             try
             {
                 var manifest = string.IsNullOrEmpty(app.InstallLocation) ? null : Path.Combine(app.InstallLocation, "AppxManifest.xml");
-                if (manifest != null && _fileExists(manifest))
+                if (manifest != null && !_isTrustedLocation(app.InstallLocation))
+                    result.FallbackReason = "O local registrado do app não é uma pasta de apps do Windows.";
+                else if (manifest != null && _fileExists(manifest))
                 {
                     try
                     {

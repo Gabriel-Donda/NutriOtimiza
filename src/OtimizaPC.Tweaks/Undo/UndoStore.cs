@@ -4,7 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Security.Principal;
 using OtimizaPC.Core;
+using OtimizaPC.Core.Security;
 
 namespace OtimizaPC.Tweaks
 {
@@ -55,11 +57,55 @@ namespace OtimizaPC.Tweaks
     {
         private readonly object _sync = new object();
         private readonly string _filePath;
+        private readonly string _legacyPath;
         private Dictionary<string, UndoRecord> _records;
 
         public UndoStore(string filePath = null)
         {
-            _filePath = filePath ?? Path.Combine(AppInfo.DataDirectory, "tweaks-undo.json");
+            if (filePath != null)
+            {
+                _filePath = filePath;
+                return;
+            }
+
+            _legacyPath = Path.Combine(AppInfo.DataDirectory, FileName);
+            _filePath = ProtectedFile() ?? _legacyPath;
+        }
+
+        internal UndoStore(string filePath, string legacyPath)
+        {
+            _filePath = filePath;
+            _legacyPath = legacyPath;
+        }
+
+        private const string FileName = "tweaks-undo.json";
+
+        /// <summary>
+        /// Arquivo em %ProgramData%, que só administradores alteram. Um por conta, porque parte das otimizações é por usuário.
+        /// Null quando não dá para usar a pasta: o app volta ao local antigo, e a validação ao reverter continua valendo.
+        /// </summary>
+        private static string ProtectedFile()
+        {
+            if (!AppInfo.IsAdministrator) return null;
+            try
+            {
+                string sid;
+                using (var user = WindowsIdentity.GetCurrent()) sid = user.User.Value;
+
+                var folder = AppInfo.ProtectedDataDirectory;
+                ProtectedPath.CheckPrivateDirectory(folder, create: true);
+                foreach (var name in new[] { "Undo", sid })
+                {
+                    folder = Path.Combine(folder, name);
+                    ProtectedPath.CheckPrivateDirectory(folder, create: true);
+                }
+                return Path.Combine(folder, FileName);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Pasta protegida indisponível; o registro de desfazer fica na pasta do usuário", ex);
+                return null;
+            }
         }
 
         public UndoRecord Get(string tweakId)
@@ -103,15 +149,38 @@ namespace OtimizaPC.Tweaks
         {
             if (_records != null) return _records;
             _records = new Dictionary<string, UndoRecord>(StringComparer.OrdinalIgnoreCase);
-            if (!File.Exists(_filePath)) return _records;
+            var source = _filePath;
+            var migrating = _legacyPath != null && !File.Exists(_filePath) &&
+                            !string.Equals(_filePath, _legacyPath, StringComparison.OrdinalIgnoreCase);
+            if (migrating) source = _legacyPath;
 
+            var read = !File.Exists(source) || Read(source);
+            if (migrating && read)
+            {
+                // Grava mesmo vazio: a partir daqui o arquivo antigo, que o usuário pode alterar, não é mais lido
+                try
+                {
+                    Persist();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Falha ao migrar o registro de desfazer", ex);
+                }
+            }
+            return _records;
+        }
+
+        /// <summary>False quando o arquivo está inacessível agora, mas pode ser lido na próxima abertura.</summary>
+        private bool Read(string source)
+        {
             try
             {
-                using (var stream = File.OpenRead(_filePath))
+                using (var stream = File.OpenRead(source))
                 {
                     var list = (List<UndoRecord>)Serializer().ReadObject(stream);
                     foreach (var record in list) _records[record.TweakId] = record;
                 }
+                return true;
             }
             catch (Exception ex)
             {
@@ -119,14 +188,14 @@ namespace OtimizaPC.Tweaks
                 Log.Error("Registro de desfazer ilegível; uma cópia foi preservada", ex);
                 try
                 {
-                    File.Copy(_filePath, _filePath + ".corrompido-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true);
+                    File.Copy(source, source + ".corrompido-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true);
                 }
                 catch
                 {
                     // Melhor esforço
                 }
+                return !(ex is IOException || ex is UnauthorizedAccessException);
             }
-            return _records;
         }
 
         private void Persist()

@@ -14,6 +14,7 @@ using CommunityToolkit.Mvvm.Input;
 using OtimizaPC.App.Services;
 using OtimizaPC.Cleaning;
 using OtimizaPC.Core;
+using OtimizaPC.Core.Security;
 using OtimizaPC.Core.Settings;
 using OtimizaPC.Core.Updates;
 using OtimizaPC.Hardware;
@@ -365,6 +366,8 @@ namespace OtimizaPC.App.ViewModels
 
         // ---------- Limpeza automática ----------
 
+        private readonly SessionUser _sessionMismatch = SessionUser.FindMismatch();
+
         partial void OnIsCleanupScheduledChanged(bool value)
         {
             if (_suppress || IsCleanupScheduleBusy) return;
@@ -400,16 +403,18 @@ namespace OtimizaPC.App.ViewModels
                     catch (Exception ex)
                     {
                         Log.Error("Falha ao alterar a limpeza automática", ex);
-                        error = requestedState.Value
+                        error = ex is UnsafeExecutableException ? ex.Message : requestedState.Value
                             ? "Não foi possível ativar a limpeza automática."
                             : "Não foi possível desativar a limpeza automática.";
                     }
                 }
 
                 bool enabled;
+                string unsafeExecutable;
                 try
                 {
                     enabled = await Task.Run(() => ScheduledCleanup.IsEnabled());
+                    unsafeExecutable = enabled ? await Task.Run(() => ScheduledCleanup.FindUnsafeExecutable()) : null;
                 }
                 catch (Exception ex)
                 {
@@ -422,6 +427,11 @@ namespace OtimizaPC.App.ViewModels
                 SetCleanupScheduleState(enabled);
                 if (requestedState.HasValue && enabled != requestedState.Value && error == null)
                     error = "O Agendador não confirmou a alteração.";
+
+                if (error == null && unsafeExecutable != null)
+                    error = $"Desative este agendamento: ele roda como administrador a partir de uma pasta que qualquer usuário pode alterar ({unsafeExecutable}).";
+                else if (error == null && enabled && _sessionMismatch != null)
+                    error = $"Agendada para a conta {_sessionMismatch.ProcessUserName}: só roda quando ela estiver conectada e não limpa os arquivos de {_sessionMismatch.SessionUserName}.";
 
                 CleanupStatus = error ?? (enabled
                     ? "Domingo ao meio-dia, com o usuário conectado. Se o horário for perdido, o Agendador pode executar a limpeza mais tarde."

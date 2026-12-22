@@ -150,7 +150,8 @@ namespace OtimizaPC.Tweaks.Uninstall
                 (attributes.Value & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0;
         }
 
-        public IReadOnlyList<UninstallLeftover> Scan(InstalledProgram program)
+        /// <param name="pathsInUse">Pastas dos outros programas instalados: o que for deles, ou os contiver, nunca é sobra.</param>
+        public IReadOnlyList<UninstallLeftover> Scan(InstalledProgram program, IEnumerable<string> pathsInUse = null)
         {
             var product = CleanDisplayName(program.DisplayName);
             var publisher = CleanPublisher(program.Publisher);
@@ -162,8 +163,9 @@ namespace OtimizaPC.Tweaks.Uninstall
                 installLocation = installLocation.Substring(1, installLocation.Length - 2);
 
             var location = NormalizePath(Environment.ExpandEnvironmentVariables(installLocation ?? string.Empty));
-            if (location != null && _dataRoots.Any(root => IsBelow(location, root)) && IsSafeFolder(location))
-                results.Add(new UninstallLeftover(LeftoverKind.Folder, location, LeftoverConfidence.High));
+            if (location != null && _dataRoots.Any(root => IsBelow(location, root)) && IsSafeFolder(location) && !IsGenericFolder(location))
+                results.Add(new UninstallLeftover(LeftoverKind.Folder, location,
+                    MayBeShared(location, product, program.Publisher) ? LeftoverConfidence.Medium : LeftoverConfidence.High));
 
             if (product != null)
             {
@@ -201,8 +203,34 @@ namespace OtimizaPC.Tweaks.Uninstall
                 results.Add(RegistryLeftover(program.Hive, program.View, UninstallPath(program), LeftoverConfidence.High));
 
             // TODO: incluir tarefas agendadas em uma etapa futura.
-            return results.GroupBy(item => item.Path, Names)
+            var inUse = (pathsInUse ?? Enumerable.Empty<string>()).Select(NormalizePath)
+                .Where(path => path != null).Distinct(Names).ToList();
+            return results
+                .Where(item => item.Kind != LeftoverKind.Folder ||
+                               !inUse.Any(path => Names.Equals(path, item.Path) || IsBelow(path, item.Path)))
+                .GroupBy(item => item.Path, Names)
                 .Select(group => group.OrderBy(item => item.Confidence).First()).ToList();
+        }
+
+        /// <summary>Pasta de primeiro nível que é de todos, como "Common Files" ou "Microsoft".</summary>
+        private bool IsGenericFolder(string path) =>
+            _dataRoots.Contains(Path.GetDirectoryName(path), Names) && GenericTerms.Contains(Path.GetFileName(path));
+
+        /// <summary>
+        /// O instalador às vezes registra a pasta do fabricante em vez da pasta do programa. Ela pode guardar dados
+        /// de outros produtos, então aparece na lista mas não vem marcada.
+        /// </summary>
+        private bool MayBeShared(string path, string product, string publisher)
+        {
+            if (_dataRoots.Any(root => IsBelow(path, Path.Combine(root, "Common Files")))) return true;
+
+            var name = Path.GetFileName(path);
+            if (Names.Equals(name, product) || string.IsNullOrWhiteSpace(publisher)) return false;
+
+            // "HP" para "HP Inc." e "Adobe" para "Adobe Systems Incorporated"
+            publisher = publisher.Trim();
+            return publisher.StartsWith(name, StringComparison.OrdinalIgnoreCase) &&
+                   (publisher.Length == name.Length || !char.IsLetterOrDigit(publisher[name.Length]));
         }
 
         internal static string CleanDisplayName(string name) => CleanTerm(name, DisplaySuffix);
