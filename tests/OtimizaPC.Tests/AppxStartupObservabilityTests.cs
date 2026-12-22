@@ -97,7 +97,7 @@ namespace OtimizaPC.Tests
                 {
                     if (scenario == "store") throw new InvalidOperationException("store unavailable");
                     opened = uri;
-                });
+                }, location => true);
                 var app = new RemovedApp { Name = "Test.App", DisplayName = "Test", PackageFamilyName = "Test_family", InstallLocation = folder };
                 service.SaveRemoved(new System.Collections.Generic.List<RemovedApp> { app });
                 var result = service.ReinstallDetailed(app);

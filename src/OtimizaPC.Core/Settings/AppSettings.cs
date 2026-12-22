@@ -66,7 +66,7 @@ namespace OtimizaPC.Core.Settings
         }
     }
 
-    /// <summary>Lê e grava as preferências em %LocalAppData%\OtimizaPC\settings.json.</summary>
+    /// <summary>Lê e grava as preferências em %LocalAppData%\NutriOtimiza\settings.json.</summary>
     public sealed class SettingsStore
     {
         private readonly string _filePath;

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using OtimizaPC.Core;
 using OtimizaPC.Repair.Diagnostics;
 
 namespace OtimizaPC.Repair.Fixes
@@ -51,9 +52,7 @@ namespace OtimizaPC.Repair.Fixes
     {
         private static readonly object Gate = new object();
 
-        public static string FilePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "NutriOtimiza", "fixed-crashes.json");
+        public static string FilePath => Path.Combine(AppInfo.DataDirectory, "fixed-crashes.json");
 
         // ── Chave ────────────────────────────────────────────────────────────────
 

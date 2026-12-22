@@ -20,6 +20,7 @@ O instalador verifica e, se faltar, oferece o link oficial de download.
 | Otimizações | 37 ajustes curados, com desfazer e ponto de restauração |
 | Inicialização | Ativar/desativar programas como o Gerenciador de Tarefas |
 | Apps pré-instalados | Remoção de bloatware com reinstalação |
+| Desinstalador | Desinstala programas e move as sobras para uma quarentena de 7 dias, com restauração |
 | Reparo | SFC, DISM, CHKDSK, rede, Windows Update, erros do sistema, telas azuis e drivers |
 | Configurações | Tema, atualização automática, limpeza semanal agendada, driver de sensores e histórico |
 
@@ -30,7 +31,7 @@ src/
 ├── OtimizaPC.Core      → modelos, log, histórico, configurações, atualização, exportação de relatório
 ├── OtimizaPC.Hardware  → WMI, registro, Win32, sensores (LibreHardwareMonitor), verificações de saúde
 ├── OtimizaPC.Cleaning  → motor de limpeza, limpeza agendada e analisador de disco
-├── OtimizaPC.Tweaks    → otimizações reversíveis, ponto de restauração, inicialização, apps
+├── OtimizaPC.Tweaks    → otimizações reversíveis, ponto de restauração, inicialização, apps, desinstalador
 ├── OtimizaPC.Repair    → ferramentas de reparo com saída ao vivo, eventos, telas azuis e drivers
 └── OtimizaPC.App       → interface WPF (WPF-UI, MVVM com CommunityToolkit.Mvvm)
 tests/OtimizaPC.Tests   → testes automatizados (xUnit)
@@ -50,7 +51,7 @@ branding/               → logo original da Nutriport
 
 ## Regras das otimizações
 
-- Antes de alterar qualquer valor, o original é salvo em `%LocalAppData%\NutriOtimiza\tweaks-undo.json` (gravação atômica).
+- Antes de alterar qualquer valor, o original é salvo em `%ProgramData%\NutriOtimiza\Undo\{SID do usuário}\tweaks-undo.json` (gravação atômica). Só administradores acessam a pasta; o arquivo antigo, em `%LocalAppData%`, é importado uma vez.
 - Reverter restaura o valor original; se o app criou a chave, remove só o que ficou vazio (preserva valores de outros programas).
 - Sem registro de desfazer (ajuste feito fora do app), reverter volta ao padrão do Windows.
 - Cada otimização declara risco, versões do Windows suportadas e se exige reiniciar.
@@ -143,5 +144,8 @@ Como o certificado não vem de uma autoridade confiável, o Windows responde "ra
 
 - **Assinatura digital:** o procedimento acima assina os instaladores. A edição portátil ainda pode exibir um aviso do Windows SmartScreen na primeira execução.
 - **Temperatura da CPU:** exige executar como administrador **e** ter o driver [PawnIO](https://pawnio.eu). Use **Instalar PawnIO** no Painel ou **Configurações → Sensores → Instalar driver**. O app instala pelo winget, acompanha a conclusão e reabre os sensores sem fechar o aplicativo. A solicitação de administrador do Windows pode aparecer. Sem winget, use **Site oficial do PawnIO**, instale o driver e clique em **Verificar sensores**. Driver instalado sem leitura gera um aviso específico: alguns equipamentos não expõem a temperatura e podem exigir reiniciar o Windows.
+- **Driver no instalador:** o PawnIO é um driver de kernel de terceiros e vem desmarcado no instalador. Para instalação silenciosa com o driver, use `/MERGETASKS="pawnio"`.
+- **Conta usada na elevação:** se o Windows pedir a senha de outra conta, os itens por usuário (temporários, navegadores, inicialização, apps e parte das otimizações) são os dessa conta, e não os de quem está conectado. O app mostra um aviso.
+- **Limpeza semanal:** só pode ser agendada com o app em uma pasta que usuários comuns não alteram, como Arquivos de Programas. A versão portátil em outras pastas não agenda.
 - **Versão x86:** só é instalada em Windows 32 bits. Em Windows 64 bits, os sensores exigem o processo 64 bits.
-- **Logs:** ficam em `%LocalAppData%\NutriOtimiza\logs`.
+- **Logs:** ficam em `%LocalAppData%\NutriOtimiza\logs` e são apagados depois de 30 dias.

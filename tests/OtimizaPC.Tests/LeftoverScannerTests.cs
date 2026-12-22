@@ -119,6 +119,47 @@ namespace OtimizaPC.Tests
             Assert.DoesNotContain(@"C:\Menu\Programs", files.EnumeratedDirectories);
         }
 
+        [Theory]
+        [InlineData(@"C:\Program Files\InstallFolder")]
+        [InlineData(@"C:\Program Files\InstallFolder\Outro\bin")]
+        public void NeverOffersFoldersThatOtherProgramsUse(string inUse)
+        {
+            var files = new FileSystem();
+            files.Add(@"C:\Program Files\InstallFolder");
+            files.Add(@"C:\Program Files\Studio");
+
+            var item = Assert.Single(Scanner(files, new Registry()).Scan(Program(@"C:\Program Files\InstallFolder"), new[] { inUse, null, "lixo" }));
+
+            Assert.Equal(@"C:\Program Files\Studio", item.Path);
+        }
+
+        [Theory]
+        [InlineData(@"C:\Program Files\Acme", "Acme, Inc.", LeftoverConfidence.Medium)]
+        [InlineData(@"C:\Program Files\HP", "HP Inc.", LeftoverConfidence.Medium)]
+        [InlineData(@"C:\Program Files\Common Files\InstallFolder", "Acme, Inc.", LeftoverConfidence.Medium)]
+        [InlineData(@"C:\Program Files\Acme\InstallFolder", "Acme, Inc.", LeftoverConfidence.High)]
+        [InlineData(@"C:\Program Files\Studio", "Studio Team", LeftoverConfidence.High)]
+        [InlineData(@"C:\Program Files\Acm", "Acme, Inc.", LeftoverConfidence.High)]
+        public void DoesNotPreselectFoldersThatMayBeShared(string location, string publisher, LeftoverConfidence confidence)
+        {
+            var files = new FileSystem();
+            files.Add(location);
+            var program = Program(location);
+            program.Publisher = publisher;
+
+            Assert.Equal(confidence, Assert.Single(Scanner(files, new Registry()).Scan(program)).Confidence);
+        }
+
+        [Theory]
+        [InlineData(@"C:\Program Files\Common Files")]
+        [InlineData(@"C:\Program Files\Microsoft")]
+        public void NeverOffersGenericFolders(string location)
+        {
+            var files = new FileSystem();
+            files.Add(location);
+            Assert.Empty(Scanner(files, new Registry()).Scan(Program(location)));
+        }
+
         private static LeftoverScanner Scanner(FileSystem files, Registry registry) =>
             new LeftoverScanner(files, registry, @"C:\Windows", new[] { @"C:\Program Files", @"C:\Windows" },
                 new[] { @"C:\Menu" }, new[] { @"C:\Desktop" }, is64Bit: true);

@@ -60,6 +60,8 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+; Driver de kernel de terceiros: só com a escolha de quem instala. O app também oferece em Configurações > Sensores
+Name: "pawnio"; Description: "Instalar o driver PawnIO, de terceiros, para ler a temperatura do processador (requer internet)"; GroupDescription: "Sensores:"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -69,9 +71,9 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-; Instala o driver PawnIO automaticamente durante o setup (best-effort, sem bloquear se falhar)
+; Instala o driver PawnIO se a opção foi marcada (best-effort, sem bloquear se falhar)
 ; Flags: runhidden waituntilterminated - roda oculto e espera terminar, mas não mostra UI ao usuário
-Filename: "{app}\{#AppExe}"; Parameters: "/install-pawnio"; Flags: runhidden waituntilterminated; StatusMsg: "Instalando driver de sensores PawnIO..."
+Filename: "{app}\{#AppExe}"; Parameters: "/install-pawnio"; Flags: runhidden waituntilterminated; StatusMsg: "Instalando driver de sensores PawnIO..."; Tasks: pawnio
 
 ; Também roda após atualização silenciosa, reabrindo o app
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall shellexec; Check: ShouldLaunchApp
@@ -101,6 +103,19 @@ begin
   for I := 1 to ParamCount do
     if CompareText(ParamStr(I), '/NOLAUNCH') = 0 then
       Result := False;
+end;
+
+// A quarentena guarda pastas inteiras de programas removidos e ficaria para sempre no disco.
+// Quem apaga é o próprio app, que não segue links; em modo silencioso ela é mantida.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+begin
+  if (CurUninstallStep = usUninstall) and
+     DirExists(ExpandConstant('{commonappdata}\{#AppName}\UninstallQuarantine')) then
+    if SuppressibleMsgBox('A quarentena do desinstalador ainda pode guardar arquivos de programas removidos.' + #13#10#13#10 +
+                          'Deseja excluí-la definitivamente?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+      Exec(ExpandConstant('{app}\{#AppExe}'), '/apagar-quarentena', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function InitializeSetup: Boolean;

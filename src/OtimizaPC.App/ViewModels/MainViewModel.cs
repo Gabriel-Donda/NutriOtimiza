@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OtimizaPC.App.Services;
 using OtimizaPC.Core;
+using OtimizaPC.Core.Security;
 using OtimizaPC.Core.Settings;
 using OtimizaPC.Hardware;
 using OtimizaPC.Hardware.Sensors;
@@ -119,6 +120,15 @@ namespace OtimizaPC.App.ViewModels
         public string VersionText => $"{AppInfo.Name} v{AppInfo.Version}";
 
         public bool IsAdministrator => AppInfo.IsAdministrator;
+
+        /// <summary>Aviso de que o app foi elevado com a senha de outra conta; null quando é a mesma.</summary>
+        public string AccountWarning { get; } = BuildAccountWarning(SessionUser.FindMismatch());
+
+        private static string BuildAccountWarning(SessionUser mismatch) => mismatch == null
+            ? null
+            : $"O {AppInfo.Name} está aberto com a conta {mismatch.ProcessUserName}, mas quem está conectado é {mismatch.SessionUserName}. " +
+              $"Temporários, navegadores, inicialização, apps e otimizações por usuário são os de {mismatch.ProcessUserName}. " +
+              "Itens do sistema valem para o computador todo.";
 
         public string PrivilegeText => IsAdministrator ? "Administrador" : "Sem privilégios de administrador";
 

@@ -279,7 +279,7 @@ namespace OtimizaPC.App.ViewModels
         {
             var scan = await Task.Run(() =>
             {
-                var leftovers = _scanner.Scan(program);
+                var leftovers = _scanner.Scan(program, _service.ListPathsInUse(program));
                 return (Items: leftovers, Blocked: _scanner.UninstallKeyExists(program));
             });
             CleanupBlocked = scan.Blocked;

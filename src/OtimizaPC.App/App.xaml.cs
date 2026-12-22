@@ -13,6 +13,7 @@ using OtimizaPC.Core.Settings;
 using OtimizaPC.Core.Updates;
 using OtimizaPC.Hardware;
 using OtimizaPC.Hardware.Sensors;
+using OtimizaPC.Tweaks.Uninstall;
 
 namespace OtimizaPC.App
 {
@@ -46,6 +47,14 @@ namespace OtimizaPC.App
                 return;
             }
 
+            // Modo oculto, chamado pelo desinstalador do app quando o usuário aceita apagar a quarentena
+            if (e.Args.Contains("/apagar-quarentena"))
+            {
+                CleanQuarantine(quarantine => quarantine.DeleteAll());
+                Shutdown();
+                return;
+            }
+
             if (!AcquireSingleInstance())
             {
                 Shutdown();
@@ -71,6 +80,7 @@ namespace OtimizaPC.App
             MainWindow = new MainWindow { DataContext = _viewModel };
             MainWindow.Show();
             _ = _viewModel.CheckForUpdatesOnStartupAsync();
+            if (AppInfo.IsAdministrator) _ = Task.Run(() => CleanQuarantine(quarantine => quarantine.PurgeExpired()));
         }
 
         protected override void OnExit(ExitEventArgs e)
@@ -93,7 +103,20 @@ namespace OtimizaPC.App
             {
                 Log.Error("Falha na limpeza automática", ex);
             }
+            CleanQuarantine(quarantine => quarantine.PurgeExpired());
             Shutdown();
+        }
+
+        private static void CleanQuarantine(Action<UninstallQuarantine> clean)
+        {
+            try
+            {
+                clean(new UninstallQuarantine(new LeftoverScanner()));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Falha ao limpar a quarentena do desinstalador", ex);
+            }
         }
 
         /// <summary>
